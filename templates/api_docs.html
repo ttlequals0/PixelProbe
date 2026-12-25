@@ -2,14 +2,90 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>PixelProbe API Documentation</title>
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <script src="{{ asset_url('theme_init.js') }}"></script>
+    <link rel="icon" type="image/x-icon" href="/favicon.ico">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.10.3/swagger-ui.css">
     <style>
+        :root {
+            --bar-bg: #ffffff;
+            --bar-text: #1a1f24;
+            --bar-muted: #525c66;
+            --bar-border: #d8dfe6;
+            --bar-btn-bg: #e9edf2;
+            --bar-btn-hover: #dde3ea;
+            --focus-ring: #0a7d45;
+        }
+        :root.dark-mode,
+        body.dark-mode {
+            --bar-bg: #161719;
+            --bar-text: #f3f4f6;
+            --bar-muted: #a6b0ba;
+            --bar-border: #2c2f34;
+            --bar-btn-bg: #232528;
+            --bar-btn-hover: #2e3136;
+            --focus-ring: #1ce783;
+        }
         body {
             margin: 0;
             padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: #ffffff;
+        }
+        .api-docs-topbar {
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: max(10px, env(safe-area-inset-top)) 20px 10px;
+            background: var(--bar-bg);
+            color: var(--bar-text);
+            border-bottom: 1px solid var(--bar-border);
+        }
+        .api-docs-brand {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: 700;
+            font-size: 15px;
+        }
+        .api-docs-brand img {
+            width: 28px;
+            height: 28px;
+        }
+        .api-docs-version {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--bar-muted);
+            background: var(--bar-btn-bg);
+            padding: 2px 8px;
+            border-radius: 999px;
+        }
+        .api-docs-back {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            min-height: 36px;
+            padding: 6px 12px;
+            border-radius: 6px;
+            border: 1px solid var(--bar-border);
+            background: var(--bar-btn-bg);
+            color: var(--bar-text);
+            text-decoration: none;
+            font-size: 13.5px;
+            font-weight: 600;
+        }
+        .api-docs-back:hover {
+            background: var(--bar-btn-hover);
+        }
+        .api-docs-back:focus-visible {
+            outline: 2px solid var(--focus-ring);
+            outline-offset: 2px;
         }
         #swagger-ui {
             max-width: 1460px;
@@ -18,6 +94,14 @@
     </style>
 </head>
 <body>
+    <header class="api-docs-topbar">
+        <div class="api-docs-brand">
+            <img src="/static/images/pixelprobe-logo.svg" alt="PixelProbe">
+            <span>PixelProbe API Docs</span>
+            <span class="api-docs-version">v{{ version }}</span>
+        </div>
+        <a href="/" class="api-docs-back">&larr; Back to Dashboard</a>
+    </header>
     <div id="swagger-ui"></div>
     <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.10.3/swagger-ui-bundle.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.10.3/swagger-ui-standalone-preset.js"></script>

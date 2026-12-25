@@ -368,6 +368,7 @@ setImmediate(() => {
   assert.equal(reportsWindow.document.querySelector('#scan-reports-table [onclick]'), null);
   assert.equal(reportsWindow.document.querySelector('#scan-reports-table img'), null);
   assert.equal(reportsWindow.document.querySelector('#scan-reports-cards [onclick]'), null);
+  assert.equal(reportsWindow.document.querySelector('#scan-reports-cards .badge').tagName, 'SPAN');
 });
 
 const viewerDom = new JSDOM(`
@@ -787,6 +788,239 @@ async function verifyViewer() {
   authWindow.fetch = async () => ({ ok: true, json: async () => ({}) });
   await auth.logout();
   assert.equal(redirected, true);
+
+  // Admin pill badge and empty state in account modals
+  authWindow.fetch = async (url) => ({
+    ok: true,
+    json: async () => url === '/api/users'
+      ? { users: [{ id: 1, username: 'admin', email: 'a@b.c', is_admin: true }] }
+      : { tokens: [] }
+  });
+  await auth.loadUsers();
+  await auth.loadApiTokens();
+  assert.equal(authWindow.document.querySelector('#usersList .badge.badge-info').textContent, 'ADMIN');
+  assert.ok(authWindow.document.querySelector('#tokensList .entity-empty'));
+})().catch((error) => {
+  process.exitCode = 1;
+  throw error;
+});
+
+// UI contract regression tests: sorting, KPI filtering, empty/pagination states,
+// modal stack + Escape/backdrop confirm dismissal, schedules, healthchecks, tunables,
+// and file-changes monitoring key.
+(async () => {
+  const uiDom = new JSDOM(`
+    <button id="modal-trigger" type="button">Open</button>
+    <div class="stat-card" data-stat-filter="corrupted" tabindex="0">
+      <div id="corrupted-files" class="stat-value"></div>
+    </div>
+    <div class="stat-card" data-stat-filter="duplicates" tabindex="0">
+      <div id="duplicate-files" class="stat-value"></div>
+      <button id="duplicate-details-toggle" type="button">Details</button>
+    </div>
+    <div id="total-files"></div><div id="healthy-files"></div>
+    <div class="stat-card" data-stat-filter="warning"><div id="warning-files" class="stat-value"></div></div>
+    <div id="bitrot-files"></div><div id="pending-files"></div><div id="scanning-files"></div>
+    <button data-filter="all" class="active">All</button>
+    <button data-filter="corrupted">Corrupted</button>
+    <button data-filter="duplicates">Duplicates</button>
+    <div id="duplicate-controls" hidden></div>
+    <select id="items-per-page"><option value="50" selected>50</option></select>
+    <input id="search-input"><button id="search-clear-btn" hidden></button>
+    <select id="path-filter"><option value="">All</option></select>
+    <input type="checkbox" id="select-all"><span class="selection-info"></span>
+    <div class="table-container" id="results-table-container">
+      <table id="results-table">
+        <thead><tr><th data-sort="file_path" tabindex="0" aria-sort="none">File Path <i class="fas fa-sort"></i></th></tr></thead>
+        <tbody id="results-tbody"></tbody>
+      </table>
+    </div>
+    <ul class="pagination"></ul>
+    <div id="modal-a" class="modal" style="display:none"><div class="modal-content"><button class="modal-close" type="button"></button><button id="modal-a-btn" type="button">A</button></div></div>
+    <div id="modal-b" class="modal" style="display:none"><div class="modal-content"><button class="modal-close" type="button"></button><button id="modal-b-btn" type="button">B</button></div></div>
+    <div id="confirm-modal" class="modal" style="display:none">
+      <div class="modal-content">
+        <button class="modal-close" type="button"></button>
+        <div id="confirm-title"></div><div id="confirm-message"></div>
+        <button id="confirm-cancel-btn" type="button">Cancel</button>
+        <button id="confirm-ok-btn" type="button">Confirm</button>
+      </div>
+    </div>
+    <div id="edit-schedule-modal" class="modal" style="display:none">
+      <form id="edit-schedule-form">
+        <input id="edit-schedule-id"><input id="edit-schedule-name">
+        <select id="edit-scan-type"><option value="normal">Normal</option><option value="full">Full</option><option value="file_changes">File Changes</option></select>
+        <textarea id="edit-schedule-paths"></textarea>
+        <input type="checkbox" id="edit-force-rescan"><input type="checkbox" id="edit-is-active">
+        <input id="edit-time-budget-minutes"><div id="edit-budget-input"></div>
+        <select id="edit-schedule-type"><option value="cron">Cron</option><option value="interval">Interval</option></select>
+        <div id="edit-cron-input"><input id="edit-cron-expression"></div>
+        <div id="edit-interval-input"><input id="edit-interval-value"><select id="edit-interval-unit"><option value="hours">Hours</option><option value="days">Days</option><option value="weeks">Weeks</option></select></div>
+        <button type="submit">Save</button>
+      </form>
+    </div>
+    <div id="healthcheck-modal" class="modal" style="display:none">
+      <input id="healthcheck-config-id"><input id="healthcheck-url">
+      <input type="checkbox" id="healthcheck-active"><input type="checkbox" id="send-start-ping">
+      <input type="checkbox" id="send-success-ping"><input type="checkbox" id="send-failure-ping">
+      <input type="checkbox" id="include-report-data">
+      <div id="healthcheck-status" style="display:none"></div>
+      <button id="healthcheck-delete-btn" type="button" style="display:none">Delete</button>
+      <button id="healthcheck-test-btn" type="button" style="display:none">Test</button>
+    </div>
+    <div id="tunables-groups"></div><div id="tunables-status"></div>
+  `, { runScripts: 'outside-only', url: 'http://localhost/' });
+  const w = uiDom.window;
+  w.Chart = function () {};
+  let uiSource = fs.readFileSync('static/js/app.js', 'utf8');
+  uiSource = uiSource.replaceAll("document.addEventListener('DOMContentLoaded'", "document.addEventListener('testDOMContentLoaded'");
+  uiSource += '\nwindow.__TableManager = TableManager; window.__PixelProbeApp = PixelProbeApp; window.__StatsDashboard = StatsDashboard;';
+  w.eval(uiSource);
+
+  // 1. Sort header child icon click + keyboard Enter + aria-sort
+  const sortCalls = [];
+  const tbl = new w.__TableManager({
+    getScanResults: async params => {
+      sortCalls.push({ sort: params.sort, order: params.order, filter: params.filter });
+      return { results: [], total: 0 };
+    }
+  });
+  tbl.bindEvents();
+  const sortTh = w.document.querySelector('th[data-sort="file_path"]');
+  sortTh.querySelector('i').click();
+  await Promise.resolve();
+  assert.equal(tbl.sortField, 'file_path');
+  assert.equal(tbl.sortOrder, 'desc');
+  assert.equal(sortTh.getAttribute('aria-sort'), 'descending');
+  sortTh.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await Promise.resolve();
+  assert.equal(tbl.sortOrder, 'asc');
+  assert.equal(sortTh.getAttribute('aria-sort'), 'ascending');
+
+  // 2. Clickable KPI stat card syncs active filter pill; inner button click is ignored
+  w.document.querySelector('#duplicate-details-toggle').click();
+  assert.equal(tbl.filter, 'all');
+  w.document.querySelector('[data-stat-filter="corrupted"]').click();
+  await Promise.resolve();
+  assert.equal(tbl.filter, 'corrupted');
+  assert.equal(w.document.querySelector('[data-filter="corrupted"]').classList.contains('active'), true);
+  assert.equal(w.document.querySelector('[data-stat-filter="corrupted"]').classList.contains('stat-card-active'), true);
+
+  // 3. Empty state and disabled pagination when total === 0
+  await tbl.loadData();
+  assert.ok(w.document.querySelector('.results-empty-state'));
+  assert.equal(w.document.querySelector('.pagination [data-page="next"]').getAttribute('aria-disabled'), 'true');
+  assert.equal(w.document.querySelector('.pagination [data-page="prev"]').getAttribute('aria-disabled'), 'true');
+
+  // 4. Desktop inline Mark Good only for non-healthy rows; inside Actions dropdown for healthy rows
+  w.app = { viewFile() {}, rescanFile() {}, orphanCheckFile() {}, changeCheckFile() {}, acceptBitrot() {}, viewScanOutput() {}, downloadFile() {}, markFileAsGood() {}, toggleActionDropdown() {}, closeAllDropdowns() {} };
+  const corruptRow = tbl.renderRow({ id: 51, file_path: '/media/bad.mp4', scan_status: 'completed', is_corrupted: true });
+  const healthyRow = tbl.renderRow({ id: 52, file_path: '/media/ok.mp4', scan_status: 'completed', is_corrupted: false });
+  assert.ok(Array.from(corruptRow.querySelectorAll('.action-buttons > button')).some(b => b.title === 'Mark Good'));
+  assert.equal(Array.from(healthyRow.querySelectorAll('.action-buttons > button')).some(b => b.title === 'Mark Good'), false);
+  assert.ok(Array.from(healthyRow.querySelectorAll('.dropdown-menu .dropdown-item')).some(a => a.textContent.includes('Mark Good')));
+
+  // 5. Semantic data-tone on StatsDashboard
+  const statsDash = new w.__StatsDashboard({ getStats: async () => ({}) });
+  statsDash.renderStats({ total_files: 5, healthy_files: 4, corrupted_files: 1, warning_files: 0, pending_files: 0, scanning_files: 0, integrity: { bitrot_suspected: 0 } });
+  assert.equal(w.document.querySelector('[data-stat-filter="corrupted"]').dataset.tone, 'danger');
+  assert.equal(w.document.querySelector('[data-stat-filter="warning"]').dataset.tone, 'muted');
+
+  // 6. Unified modal stack, Escape dismissal, focus restoration, and confirm backdrop dismissal
+  const appInst = Object.create(w.__PixelProbeApp.prototype);
+  appInst._openModals = [];
+  appInst.showNotification = () => {};
+  const trigger = w.document.querySelector('#modal-trigger');
+  trigger.focus();
+  appInst.openModal('modal-a');
+  appInst.openModal('modal-b', { nested: true });
+  assert.equal(w.document.querySelector('#modal-a').style.display, 'block');
+  assert.equal(w.document.querySelector('#modal-b').style.display, 'block');
+  appInst.handleGlobalKeydown(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(w.document.querySelector('#modal-b').style.display, 'none');
+  assert.equal(w.document.querySelector('#modal-a').style.display, 'block');
+  appInst.handleGlobalKeydown(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(w.document.querySelector('#modal-a').style.display, 'none');
+  assert.equal(w.document.activeElement, trigger);
+
+  const confirmPromise = appInst.showConfirmModal('Delete?', 'Are you sure?');
+  const confirmModalEl = w.document.querySelector('#confirm-modal');
+  confirmModalEl.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  assert.equal(await confirmPromise, false);
+
+  // 7. changeCheckSelected starts monitoring with 'file-changes'
+  let monitoredType = null;
+  appInst.table = { selectedFiles: new Set([10]) };
+  appInst.progress = { startMonitoring: type => { monitoredType = type; } };
+  w.fetch = async (url) => ({
+    ok: true,
+    json: async () => url.includes('/api/scan-results/') ? { file_path: '/media/a.mp4' } : { status: 'started' }
+  });
+  await appInst.changeCheckSelected();
+  assert.equal(monitoredType, 'file-changes');
+
+  // 8. Schedule edit parses and saves interval:<unit>:<value>
+  let savedSchedulePayload = null;
+  appInst.loadSchedules = async () => {};
+  w.fetch = async (url, opts) => {
+    if (opts && opts.method === 'PUT') {
+      savedSchedulePayload = JSON.parse(opts.body);
+      return { ok: true, json: async () => ({}) };
+    }
+    return {
+      ok: true,
+      json: async () => ({ id: 9, name: 'Nightly', cron_expression: 'interval:hours:6', scan_type: 'full', scan_paths: ['/media'], is_active: true })
+    };
+  };
+  await appInst.showEditSchedule(9);
+  assert.equal(w.document.querySelector('#edit-schedule-type').value, 'interval');
+  assert.equal(w.document.querySelector('#edit-interval-value').value, '6');
+  assert.equal(w.document.querySelector('#edit-interval-unit').value, 'hours');
+  await appInst.saveScheduleEdit();
+  assert.equal(savedSchedulePayload.cron_expression, 'interval:hours:6');
+
+  // 9. Healthcheck delete & test button visibility and delete ID resolution
+  let deletedUrl = null;
+  appInst.showConfirmModal = async () => true;
+  w.fetch = async (url, opts) => {
+    if (opts && opts.method === 'DELETE') {
+      deletedUrl = url;
+      return { ok: true, json: async () => ({}) };
+    }
+    return {
+      ok: true,
+      json: async () => ({ id: 77, healthcheck_url: 'https://hc-ping.com/abc', is_active: true })
+    };
+  };
+  await appInst.loadHealthcheckConfig(5);
+  assert.equal(w.document.querySelector('#healthcheck-config-id').value, '77');
+  assert.equal(w.document.querySelector('#healthcheck-delete-btn').style.display, 'inline-flex');
+  assert.equal(w.document.querySelector('#healthcheck-test-btn').style.display, 'inline-flex');
+  await appInst.deleteHealthcheckConfig();
+  assert.equal(deletedUrl, '/api/healthcheck/77');
+
+  // 10. Tunables boolean switch live On/Off label sync
+  w.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      groups: [{
+        label: 'Test',
+        help: 'Help',
+        settings: [{ key: 'feature.enabled', label: 'Enable', help: 'Toggle', type: 'bool', value: false, is_default: true }]
+      }]
+    })
+  });
+  await appInst.loadTunables();
+  const sw = w.document.querySelector('.tunable-switch');
+  const cb = sw.querySelector('input[type="checkbox"]');
+  assert.equal(sw.querySelector('span').textContent, 'Off');
+  assert.equal(sw.classList.contains('is-on'), false);
+  cb.checked = true;
+  cb.dispatchEvent(new w.Event('change', { bubbles: true }));
+  assert.equal(sw.querySelector('span').textContent, 'On');
+  assert.equal(sw.classList.contains('is-on'), true);
+
+  tbl.dispose();
 })().catch((error) => {
   process.exitCode = 1;
   throw error;

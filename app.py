@@ -359,6 +359,7 @@ def inject_assets():
             'csrf.js': 'js/csrf.js',
             'login.js': 'js/login.js',
             'api_docs.js': 'js/api_docs.js',
+            'theme_init.js': 'js/theme_init.js',
             'styles.css': 'css/styles.css',
         }
         source = source_assets.get(filename)

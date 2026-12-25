@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- UI contract in `docs/ui-contract.md` covering design tokens, WCAG AA contrast rules, keyboard and modal accessibility, responsive breakpoints, and frontend verification commands.
+- CSP-safe early theme loader (`static/js/theme_init.js`) that applies saved theme or `prefers-color-scheme` before first paint to prevent dark-mode flashes.
+- Clickable KPI stat cards synced with the filter pills, search clear button, explicit empty and error states in the results view, and a back-to-dashboard top bar on `/api-docs`.
+
+### Changed
+
+- Rebalanced the dashboard, sidebar, login page, and all modal dialogs across light/dark themes and desktop, tablet, and mobile viewports: WCAG AA contrast tokens, 4x2 desktop and 2x4 mobile KPI grids, single-row compact desktop table actions with sticky headers, horizontal swipeable mobile filter pills, 44px mobile touch targets, safe-area inset handling directly on `.header`, and stacked mobile log rows.
+- Unified modal focus trapping, `Escape` dismissal, focus restoration, and nested modal stacking across dashboard and account modals, replacing remaining native `alert()` and `confirm()` calls with `#confirm-modal` and toast notifications.
+
+### Fixed
+
+- Clicking a sortable column header's icon now sorts reliably, with keyboard support (`Enter`/`Space`) and `aria-sort` state.
+- Fixed schedule interval editing and saving to use the canonical `interval:<unit>:<value>` format, wired Healthcheck delete and test button state and delete ID resolution, synced Tunables boolean `On`/`Off` switch labels on toggle, auto-reloaded Scan Reports on filter changes, removed shadowed duplicate Trends code and an extra histogram request, escaped dynamic values in System Stats and Trends, fixed `changeCheckSelected` progress monitoring key (`file-changes`), and disabled pagination controls when zero results match.
+
 ## [2.10.11] - 2026-11-04
 
 ### Fixed

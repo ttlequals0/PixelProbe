@@ -5,25 +5,17 @@
 const AuthManager = {
     currentUser: null,
 
-    /**
-     * Initialize the authentication manager
-     */
     async init() {
         await this.checkAuthStatus();
-        this.setupEventListeners();
         this.updateUI();
     },
 
-    /**
-     * Check current authentication status
-     */
     async checkAuthStatus() {
         try {
             const response = await fetch('/api/auth/status');
             const data = await response.json();
 
             if (!data.authenticated) {
-                // Redirect to login if not authenticated
                 window.location.href = '/login';
                 return;
             }
@@ -35,22 +27,13 @@ const AuthManager = {
         }
     },
 
-    /**
-     * Update UI elements based on authentication state
-     */
     updateUI() {
-        // Update user info in the UI
         this.updateUserDisplay();
-
-        // Show/hide admin features
         document.querySelectorAll('.admin-only').forEach(el => {
             el.style.display = this.currentUser && this.currentUser.is_admin ? '' : 'none';
         });
     },
 
-    /**
-     * Update user display in the UI
-     */
     updateUserDisplay() {
         const userDisplay = document.getElementById('currentUserDisplay');
         if (userDisplay && this.currentUser) {
@@ -58,44 +41,12 @@ const AuthManager = {
         }
     },
 
-    /**
-     * Setup event listeners
-     */
-    setupEventListeners() {
-        // Logout button
-        const logoutBtn = document.getElementById('logoutBtn');
-        if (logoutBtn) {
-            logoutBtn.addEventListener('click', () => this.logout());
-        }
-
-        // User management buttons
-        const userManagementBtn = document.getElementById('userManagementBtn');
-        if (userManagementBtn) {
-            userManagementBtn.addEventListener('click', () => this.showUserManagement());
-        }
-
-        const apiTokensBtn = document.getElementById('apiTokensBtn');
-        if (apiTokensBtn) {
-            apiTokensBtn.addEventListener('click', () => this.showApiTokens());
-        }
-
-        const changePasswordBtn = document.getElementById('changePasswordBtn');
-        if (changePasswordBtn) {
-            changePasswordBtn.addEventListener('click', () => this.showChangePassword());
-        }
-    },
-
-    /**
-     * Logout the current user
-     */
     async logout() {
         try {
             const response = await fetch('/api/auth/logout', {
                 method: 'POST',
                 credentials: 'same-origin',
-                headers: {
-                    'Accept': 'application/json'
-                }
+                headers: { 'Accept': 'application/json' }
             });
             if (!response.ok) {
                 this.showNotification('Logout failed. Your session is still active.', 'error');
@@ -111,72 +62,121 @@ const AuthManager = {
         window.location.href = '/login';
     },
 
-    /**
-     * Show user management modal
-     */
-    async showUserManagement() {
-        const modal = document.getElementById('userManagementModal');
-        if (!modal) {
-            this.createUserManagementModal();
+    openAuthModal(modal, options = {}) {
+        if (window.app && typeof window.app.openModal === 'function') {
+            window.app.openModal(modal, options);
+        } else if (modal) {
+            modal.style.display = 'block';
         }
-
-        await this.loadUsers();
-        document.getElementById('userManagementModal').style.display = 'block';
     },
 
-    /**
-     * Load users list
-     */
+    closeAuthModal(modal) {
+        if (window.app && typeof window.app.closeModal === 'function') {
+            window.app.closeModal(modal);
+        } else if (modal) {
+            modal.style.display = 'none';
+        }
+    },
+
+    async confirmAction(title, message, confirmText = 'Delete') {
+        if (window.app && typeof window.app.showConfirmModal === 'function') {
+            return window.app.showConfirmModal(title, message, { confirmText, danger: true });
+        }
+        return false;
+    },
+
+    async showUserManagement() {
+        let modal = document.getElementById('userManagementModal');
+        if (!modal) {
+            modal = this.createUserManagementModal();
+        }
+        const usersList = document.getElementById('usersList');
+        if (usersList) {
+            usersList.innerHTML = '<div class="loading">Loading users...</div>';
+        }
+        this.openAuthModal(modal);
+        await this.loadUsers();
+    },
+
     async loadUsers() {
+        const usersList = document.getElementById('usersList');
+        if (!usersList) return;
         try {
             const response = await fetch('/api/users');
+            if (response && response.ok === false) {
+                throw new Error('Failed to load users');
+            }
             const data = await response.json();
+            const users = Array.isArray(data.users) ? data.users : [];
+            usersList.replaceChildren();
 
-            const usersList = document.getElementById('usersList');
-            usersList.innerHTML = '';
+            if (users.length === 0) {
+                const empty = document.createElement('div');
+                empty.className = 'entity-empty';
+                empty.textContent = 'No users found.';
+                usersList.appendChild(empty);
+                return;
+            }
 
-            data.users.forEach(user => {
+            users.forEach(user => {
                 const userItem = document.createElement('div');
-                userItem.className = 'exclusion-item';
-                const details = document.createElement('span');
+                userItem.className = 'entity-item';
+
+                const meta = document.createElement('div');
+                meta.className = 'entity-meta';
+
+                const titleRow = document.createElement('div');
+                titleRow.className = 'entity-title-row';
                 const username = document.createElement('strong');
                 username.textContent = user.username;
-                details.append(username, document.createTextNode(` - ${user.email}`));
+                titleRow.appendChild(username);
                 if (user.is_admin) {
                     const badge = document.createElement('span');
-                    badge.className = 'badge';
+                    badge.className = 'badge badge-info';
                     badge.textContent = 'ADMIN';
-                    details.append(' ', badge);
+                    titleRow.appendChild(badge);
                 }
-                userItem.appendChild(details);
-                if (user.id !== this.currentUser.id) {
+
+                const email = document.createElement('div');
+                email.className = 'entity-sub';
+                email.textContent = user.email || '';
+
+                meta.append(titleRow, email);
+                userItem.appendChild(meta);
+
+                if (!this.currentUser || user.id !== this.currentUser.id) {
                     const deleteButton = document.createElement('button');
-                    deleteButton.className = 'btn btn-sm btn-danger';
+                    deleteButton.type = 'button';
+                    deleteButton.className = 'btn btn-sm btn-danger btn-icon-sq';
                     deleteButton.title = 'Delete user';
-                    deleteButton.innerHTML = '<i class="fas fa-trash"></i>';
+                    deleteButton.setAttribute('aria-label', `Delete ${user.username}`);
+                    deleteButton.innerHTML = '<i class="fas fa-trash" aria-hidden="true"></i>';
                     deleteButton.addEventListener('click', () => this.deleteUser(user.id));
                     userItem.appendChild(deleteButton);
                 }
                 usersList.appendChild(userItem);
             });
         } catch (error) {
+            usersList.replaceChildren();
+            const errEl = document.createElement('div');
+            errEl.className = 'entity-empty text-danger';
+            errEl.textContent = 'Could not load users.';
+            usersList.appendChild(errEl);
+            this.showNotification('Failed to load users', 'error');
         }
     },
 
-    /**
-     * Create a new user
-     */
     async createUser(event) {
         event.preventDefault();
         const form = event.target;
+        const submitBtn = form.querySelector('button[type="submit"]');
         const formData = new FormData(form);
+        if (submitBtn) submitBtn.disabled = true;
 
         try {
             const response = await fetch('/api/users', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     username: formData.get('username'),
                     email: formData.get('email'),
@@ -195,16 +195,18 @@ const AuthManager = {
             }
         } catch (error) {
             this.showNotification('Failed to create user', 'error');
+        } finally {
+            if (submitBtn) submitBtn.disabled = false;
         }
     },
 
-    /**
-     * Delete a user
-     */
     async deleteUser(userId) {
-        if (!confirm('Delete this user?')) {
-            return;
-        }
+        const confirmed = await this.confirmAction(
+            'Delete User',
+            'Delete this user account? This cannot be undone.',
+            'Delete'
+        );
+        if (!confirmed) return;
 
         try {
             const response = await fetch(`/api/users/${userId}`, {
@@ -223,33 +225,43 @@ const AuthManager = {
         }
     },
 
-    /**
-     * Show API tokens management
-     */
     async showApiTokens() {
-        const modal = document.getElementById('apiTokensModal');
+        let modal = document.getElementById('apiTokensModal');
         if (!modal) {
-            this.createApiTokensModal();
+            modal = this.createApiTokensModal();
         }
-
+        const tokensList = document.getElementById('tokensList');
+        if (tokensList) {
+            tokensList.innerHTML = '<div class="loading">Loading tokens...</div>';
+        }
+        this.openAuthModal(modal);
         await this.loadApiTokens();
-        document.getElementById('apiTokensModal').style.display = 'block';
     },
 
-    /**
-     * Load API tokens
-     */
     async loadApiTokens() {
+        const tokensList = document.getElementById('tokensList');
+        if (!tokensList) return;
         try {
             const response = await fetch('/api/tokens');
+            if (response && response.ok === false) {
+                throw new Error('Failed to load tokens');
+            }
             const data = await response.json();
+            const tokens = Array.isArray(data.tokens) ? data.tokens : [];
+            tokensList.replaceChildren();
 
-            const tokensList = document.getElementById('tokensList');
-            tokensList.innerHTML = '';
+            if (tokens.length === 0) {
+                const empty = document.createElement('div');
+                empty.className = 'entity-empty';
+                empty.textContent = 'No API tokens created yet.';
+                tokensList.appendChild(empty);
+                return;
+            }
 
-            data.tokens.forEach(token => {
+            tokens.forEach(token => {
                 const tokenItem = document.createElement('div');
-                tokenItem.className = 'exclusion-item';
+                tokenItem.className = 'entity-item';
+
                 const tokenDetails = [];
                 tokenDetails.push(`Created: ${new Date(token.created_at).toLocaleDateString()}`);
                 if (token.last_used) {
@@ -258,39 +270,53 @@ const AuthManager = {
                 if (token.expires_at) {
                     tokenDetails.push(`Expires: ${new Date(token.expires_at).toLocaleDateString()}`);
                 }
-                const details = document.createElement('span');
+
+                const meta = document.createElement('div');
+                meta.className = 'entity-meta';
+                const titleRow = document.createElement('div');
+                titleRow.className = 'entity-title-row';
                 const description = document.createElement('strong');
                 description.textContent = token.description || 'Unnamed Token';
-                const metadata = document.createElement('small');
-                metadata.style.color = 'var(--text-secondary)';
+                titleRow.appendChild(description);
+
+                const metadata = document.createElement('div');
+                metadata.className = 'entity-sub';
                 metadata.textContent = tokenDetails.join(' | ');
-                details.append(description, document.createElement('br'), metadata);
+
+                meta.append(titleRow, metadata);
+
                 const deleteButton = document.createElement('button');
-                deleteButton.className = 'btn btn-sm btn-danger';
+                deleteButton.type = 'button';
+                deleteButton.className = 'btn btn-sm btn-danger btn-icon-sq';
                 deleteButton.title = 'Delete token';
-                deleteButton.innerHTML = '<i class="fas fa-trash"></i>';
+                deleteButton.setAttribute('aria-label', `Delete token ${token.description || 'Unnamed Token'}`);
+                deleteButton.innerHTML = '<i class="fas fa-trash" aria-hidden="true"></i>';
                 deleteButton.addEventListener('click', () => this.deleteToken(token.id));
-                tokenItem.append(details, deleteButton);
+
+                tokenItem.append(meta, deleteButton);
                 tokensList.appendChild(tokenItem);
             });
         } catch (error) {
+            tokensList.replaceChildren();
+            const errEl = document.createElement('div');
+            errEl.className = 'entity-empty text-danger';
+            errEl.textContent = 'Could not load API tokens.';
+            tokensList.appendChild(errEl);
+            this.showNotification('Failed to load API tokens', 'error');
         }
     },
 
-    /**
-     * Create a new API token
-     */
     async createToken(event) {
         event.preventDefault();
         const form = event.target;
+        const submitBtn = form.querySelector('button[type="submit"]');
         const formData = new FormData(form);
+        if (submitBtn) submitBtn.disabled = true;
 
         try {
             const response = await fetch('/api/tokens', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     description: formData.get('description'),
                     expires_in_days: formData.get('expires_in_days') || null
@@ -299,10 +325,7 @@ const AuthManager = {
 
             if (response.ok) {
                 const data = await response.json();
-
-                // Show the token to the user (only time it's visible)
                 this.showTokenDisplay(data.token);
-
                 form.reset();
                 await this.loadApiTokens();
             } else {
@@ -311,16 +334,18 @@ const AuthManager = {
             }
         } catch (error) {
             this.showNotification('Failed to create token', 'error');
+        } finally {
+            if (submitBtn) submitBtn.disabled = false;
         }
     },
 
-    /**
-     * Delete an API token
-     */
     async deleteToken(tokenId) {
-        if (!confirm('Delete this token?')) {
-            return;
-        }
+        const confirmed = await this.confirmAction(
+            'Delete API Token',
+            'Delete this API token? Clients using it will lose access.',
+            'Delete'
+        );
+        if (!confirmed) return;
 
         try {
             const response = await fetch(`/api/tokens/${tokenId}`, {
@@ -339,23 +364,20 @@ const AuthManager = {
         }
     },
 
-    /**
-     * Show change password modal
-     */
     showChangePassword() {
-        const modal = document.getElementById('changePasswordModal');
+        let modal = document.getElementById('changePasswordModal');
         if (!modal) {
-            this.createChangePasswordModal();
+            modal = this.createChangePasswordModal();
         }
-        document.getElementById('changePasswordModal').style.display = 'block';
+        const form = modal.querySelector('form');
+        if (form) form.reset();
+        this.openAuthModal(modal);
     },
 
-    /**
-     * Change password
-     */
     async changePassword(event) {
         event.preventDefault();
         const form = event.target;
+        const submitBtn = form.querySelector('button[type="submit"]');
         const formData = new FormData(form);
 
         const newPassword = formData.get('new_password');
@@ -366,12 +388,12 @@ const AuthManager = {
             return;
         }
 
+        if (submitBtn) submitBtn.disabled = true;
+
         try {
             const response = await fetch(`/api/users/${this.currentUser.id}/password`, {
                 method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     current_password: formData.get('current_password'),
                     new_password: newPassword
@@ -380,7 +402,7 @@ const AuthManager = {
 
             if (response.ok) {
                 form.reset();
-                document.getElementById('changePasswordModal').style.display = 'none';
+                this.closeAuthModal(document.getElementById('changePasswordModal'));
                 this.showNotification('Password changed', 'success');
             } else {
                 const error = await response.json();
@@ -388,99 +410,127 @@ const AuthManager = {
             }
         } catch (error) {
             this.showNotification('Failed to change password', 'error');
+        } finally {
+            if (submitBtn) submitBtn.disabled = false;
         }
     },
 
-    /**
-     * Show a notification
-     */
     showNotification(message, type = 'info') {
-        // Use existing notification system if available
         if (window.app && window.app.showNotification) {
             window.app.showNotification(message, type);
-        } else {
-            alert(message);
         }
     },
 
-    /**
-     * Show token display modal
-     */
     showTokenDisplay(token) {
         const modal = document.createElement('div');
-        modal.className = 'modal';
+        modal.className = 'modal modal-nested';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'tokenCreatedTitle');
         modal.innerHTML = `
             <div class="modal-content">
                 <div class="modal-header">
-                    <h3 class="modal-title">API Token Created</h3>
-                    <button class="modal-close" type="button">&times;</button>
+                    <h3 class="modal-title" id="tokenCreatedTitle">API Token Created</h3>
+                    <button class="modal-close" type="button" aria-label="Close">&times;</button>
                 </div>
                 <div class="modal-body">
-                    <div class="exclusions-section">
-                        <div style="padding: 1rem 0; color: var(--text-primary);">
-                            <p style="margin-bottom: 1rem;"><strong>Copy this token now.</strong> It will not be shown again.</p>
-                            <div class="exclusion-input-group">
-                                <input type="text" readonly id="tokenValue" class="form-control" style="font-family: monospace;">
-                                <button class="btn btn-primary" type="button">
-                                    <i class="fas fa-copy"></i> Copy
-                                </button>
-                            </div>
-                        </div>
+                    <div class="status-banner status-banner-warning">
+                        <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+                        <span><strong>Copy this token now.</strong> It will not be shown again.</span>
+                    </div>
+                    <div class="token-copy-row">
+                        <input type="text" readonly id="tokenValue" class="form-control" aria-label="Generated API token">
+                        <button class="btn btn-primary btn-sm" type="button" id="copyTokenBtn">
+                            <i class="fas fa-copy" aria-hidden="true"></i> Copy
+                        </button>
                     </div>
                 </div>
             </div>
         `;
         document.body.appendChild(modal);
-        modal.querySelector('#tokenValue').value = token;
-        modal.querySelector('.modal-close').addEventListener('click', () => modal.remove());
-        modal.querySelector('.btn-primary').addEventListener('click', () => this.copyToken());
-        modal.style.display = 'block';
+        const tokenInput = modal.querySelector('#tokenValue');
+        const copyBtn = modal.querySelector('#copyTokenBtn');
+        tokenInput.value = token;
+
+        const closeAndRemove = () => {
+            this.closeAuthModal(modal);
+            modal.remove();
+        };
+        modal.querySelector('.modal-close').addEventListener('click', closeAndRemove);
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) closeAndRemove();
+        });
+        copyBtn.addEventListener('click', () => this.copyToken(tokenInput, copyBtn));
+        this.openAuthModal(modal, { nested: true, removeOnClose: true });
     },
 
-    /**
-     * Copy token to clipboard
-     */
-    copyToken() {
-        const tokenInput = document.getElementById('tokenValue');
-        tokenInput.select();
-        document.execCommand('copy');
-        this.showNotification('Token copied to clipboard', 'success');
+    async copyToken(tokenInputEl = null, copyBtnEl = null) {
+        const tokenInput = tokenInputEl || document.getElementById('tokenValue');
+        if (!tokenInput) return;
+        const value = tokenInput.value;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(value);
+            } else {
+                tokenInput.select();
+                document.execCommand('copy');
+            }
+            if (copyBtnEl) {
+                copyBtnEl.innerHTML = '<i class="fas fa-check" aria-hidden="true"></i> Copied';
+            }
+            this.showNotification('Token copied to clipboard', 'success');
+        } catch (error) {
+            tokenInput.select();
+            this.showNotification('Select the token and copy it manually', 'warning');
+        }
     },
 
-    /**
-     * Create user management modal (if it doesn't exist)
-     */
     createUserManagementModal() {
-        // This would normally be in the HTML, but creating it dynamically for modularity
         const modal = document.createElement('div');
         modal.id = 'userManagementModal';
         modal.className = 'modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'userManagementTitle');
         modal.innerHTML = `
             <div class="modal-content">
                 <div class="modal-header">
-                    <h3 class="modal-title">User Management</h3>
-                    <button class="modal-close" type="button">&times;</button>
+                    <h3 class="modal-title" id="userManagementTitle">User Management</h3>
+                    <button class="modal-close" type="button" aria-label="Close">&times;</button>
                 </div>
                 <div class="modal-body">
-                    <div class="exclusions-section">
+                    <div class="entity-section">
                         <h4>Create New User</h4>
-                        <form style="margin-bottom: 1rem;">
-                            <input type="text" name="username" class="form-control" placeholder="Username" required style="margin-bottom: 0.5rem;">
-                            <input type="email" name="email" class="form-control" placeholder="Email" required style="margin-bottom: 0.5rem;">
-                            <input type="password" name="password" class="form-control" placeholder="Password (min 8 characters)" required minlength="8" style="margin-bottom: 0.5rem;">
-                            <label class="checkbox-label" style="display: block; margin-bottom: 1rem;">
-                                <input type="checkbox" name="is_admin">
-                                <span style="margin-left: 0.5rem;">Admin Access</span>
-                            </label>
-                            <button type="submit" class="btn btn-primary">
-                                <i class="fas fa-plus"></i> Create User
-                            </button>
+                        <form>
+                            <div class="auth-form-grid">
+                                <div class="form-group">
+                                    <label for="new-user-username">Username</label>
+                                    <input id="new-user-username" type="text" name="username" class="form-control" placeholder="jdoe" required autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="new-user-email">Email</label>
+                                    <input id="new-user-email" type="email" name="email" class="form-control" placeholder="jdoe@example.com" required autocomplete="off">
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="new-user-password">Password (min 8 characters)</label>
+                                <input id="new-user-password" type="password" name="password" class="form-control" placeholder="Enter password" required minlength="8" autocomplete="new-password">
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center gap-2">
+                                <label class="form-check-line mb-0" for="new-user-admin">
+                                    <input id="new-user-admin" type="checkbox" name="is_admin">
+                                    <span>Admin Access</span>
+                                </label>
+                                <button type="submit" class="btn btn-primary btn-sm">
+                                    <i class="fas fa-plus" aria-hidden="true"></i> Create User
+                                </button>
+                            </div>
                         </form>
                     </div>
 
-                    <div class="exclusions-section">
+                    <div class="entity-section">
                         <h4>Existing Users</h4>
-                        <div id="usersList" class="exclusion-list">
+                        <div id="usersList" class="entity-list">
                             <div class="loading">Loading...</div>
                         </div>
                     </div>
@@ -488,41 +538,51 @@ const AuthManager = {
             </div>
         `;
         document.body.appendChild(modal);
-        modal.querySelector('.modal-close').addEventListener('click', () => { modal.style.display = 'none'; });
+        modal.querySelector('.modal-close').addEventListener('click', () => this.closeAuthModal(modal));
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) this.closeAuthModal(modal);
+        });
         modal.querySelector('form').addEventListener('submit', (event) => this.createUser(event));
+        return modal;
     },
 
-    /**
-     * Create API tokens modal
-     */
     createApiTokensModal() {
         const modal = document.createElement('div');
         modal.id = 'apiTokensModal';
         modal.className = 'modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'apiTokensTitle');
         modal.innerHTML = `
             <div class="modal-content">
                 <div class="modal-header">
-                    <h3 class="modal-title">API Tokens</h3>
-                    <button class="modal-close" type="button">&times;</button>
+                    <h3 class="modal-title" id="apiTokensTitle">API Tokens</h3>
+                    <button class="modal-close" type="button" aria-label="Close">&times;</button>
                 </div>
                 <div class="modal-body">
-                    <div class="exclusions-section">
+                    <div class="entity-section">
                         <h4>Create New Token</h4>
                         <form>
-                            <div class="exclusion-input-group">
-                                <input type="text" name="description" class="form-control" placeholder="Token description" required>
-                                <input type="number" name="expires_in_days" class="form-control" placeholder="Days" min="1" style="max-width: 100px;" title="Leave empty for no expiration">
-                                <button type="submit" class="btn btn-primary">
-                                    <i class="fas fa-plus"></i> Add
+                            <div class="token-form-row">
+                                <div class="form-group token-desc-group">
+                                    <label for="new-token-description">Description</label>
+                                    <input id="new-token-description" type="text" name="description" class="form-control" placeholder="e.g. Home Assistant" required>
+                                </div>
+                                <div class="form-group token-days-group">
+                                    <label for="new-token-days">Expires (days)</label>
+                                    <input id="new-token-days" type="number" name="expires_in_days" class="form-control" placeholder="Never" min="1">
+                                </div>
+                                <button type="submit" class="btn btn-primary btn-sm">
+                                    <i class="fas fa-plus" aria-hidden="true"></i> Add
                                 </button>
                             </div>
-                            <small style="color: var(--text-secondary); display: block; margin-top: 0.5rem;">Leave expiration days empty for tokens that never expire</small>
+                            <small class="form-text">Leave expiration empty for a token that never expires.</small>
                         </form>
                     </div>
 
-                    <div class="exclusions-section">
+                    <div class="entity-section">
                         <h4>Existing Tokens</h4>
-                        <div id="tokensList" class="exclusion-list">
+                        <div id="tokensList" class="entity-list">
                             <div class="loading">Loading...</div>
                         </div>
                     </div>
@@ -530,47 +590,65 @@ const AuthManager = {
             </div>
         `;
         document.body.appendChild(modal);
-        modal.querySelector('.modal-close').addEventListener('click', () => { modal.style.display = 'none'; });
+        modal.querySelector('.modal-close').addEventListener('click', () => this.closeAuthModal(modal));
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) this.closeAuthModal(modal);
+        });
         modal.querySelector('form').addEventListener('submit', (event) => this.createToken(event));
+        return modal;
     },
 
-    /**
-     * Create change password modal
-     */
     createChangePasswordModal() {
         const modal = document.createElement('div');
         modal.id = 'changePasswordModal';
         modal.className = 'modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'changePasswordTitle');
         modal.innerHTML = `
             <div class="modal-content">
                 <div class="modal-header">
-                    <h3 class="modal-title">Change Password</h3>
-                    <button class="modal-close" type="button">&times;</button>
+                    <h3 class="modal-title" id="changePasswordTitle">Change Password</h3>
+                    <button class="modal-close" type="button" aria-label="Close">&times;</button>
                 </div>
-                <div class="modal-body">
-                    <div class="exclusions-section">
-                        <form>
-                            <input type="password" name="current_password" class="form-control" placeholder="Current Password" required style="margin-bottom: 0.5rem;">
-                            <input type="password" name="new_password" class="form-control" placeholder="New Password (min 8 characters)" required minlength="8" style="margin-bottom: 0.5rem;">
-                            <input type="password" name="confirm_password" class="form-control" placeholder="Confirm New Password" required minlength="8" style="margin-bottom: 1rem;">
-                            <button type="submit" class="btn btn-primary">
-                                <i class="fas fa-lock"></i> Change Password
-                            </button>
-                        </form>
+                <form>
+                    <div class="modal-body">
+                        <div class="form-group">
+                            <label for="current-password-input">Current Password</label>
+                            <input id="current-password-input" type="password" name="current_password" class="form-control" placeholder="Enter current password" required autocomplete="current-password">
+                        </div>
+                        <div class="form-group">
+                            <label for="new-password-input">New Password</label>
+                            <input id="new-password-input" type="password" name="new_password" class="form-control" placeholder="Minimum 8 characters" required minlength="8" autocomplete="new-password">
+                            <small class="form-text">Use at least 8 characters.</small>
+                        </div>
+                        <div class="form-group mb-0">
+                            <label for="confirm-password-input">Confirm New Password</label>
+                            <input id="confirm-password-input" type="password" name="confirm_password" class="form-control" placeholder="Re-enter new password" required minlength="8" autocomplete="new-password">
+                        </div>
                     </div>
-                </div>
+                    <div class="modal-footer modal-footer-end">
+                        <button type="button" class="btn btn-secondary btn-sm" data-auth-close>Cancel</button>
+                        <button type="submit" class="btn btn-primary btn-sm">
+                            <i class="fas fa-lock" aria-hidden="true"></i> Update Password
+                        </button>
+                    </div>
+                </form>
             </div>
         `;
         document.body.appendChild(modal);
-        modal.querySelector('.modal-close').addEventListener('click', () => { modal.style.display = 'none'; });
+        modal.querySelector('.modal-close').addEventListener('click', () => this.closeAuthModal(modal));
+        modal.querySelector('[data-auth-close]').addEventListener('click', () => this.closeAuthModal(modal));
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) this.closeAuthModal(modal);
+        });
         modal.querySelector('form').addEventListener('submit', (event) => this.changePassword(event));
+        return modal;
     }
 };
 
-// Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
     AuthManager.init();
 });
 
-// Export for use in other modules
 window.AuthManager = AuthManager;

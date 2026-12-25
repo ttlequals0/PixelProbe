@@ -1,38 +1,19 @@
 /* PixelProbe Logo Enhancements */
 
 .sidebar-logo {
-    max-width: 150px;
+    max-width: 96px;
     height: auto;
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.35rem;
     filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.1));
-    transition: transform 0.3s ease;
+    transition: transform 0.2s ease;
 }
 
-.sidebar-logo:hover {
-    transform: scale(1.05);
+@media (hover: hover) and (pointer: fine) {
+    .sidebar-logo:hover {
+        transform: scale(1.04);
+    }
 }
 
-/* Dark mode logo adjustments */
 .dark-mode .sidebar-logo {
-    filter: drop-shadow(0 2px 4px rgba(255, 255, 255, 0.1)) brightness(1.1);
-}
-
-/* Header logo for mobile */
-.header-logo {
-    height: 40px;
-    width: auto;
-    margin-right: 1rem;
-}
-
-/* Logo container with background */
-.logo-container {
-    background: linear-gradient(135deg, rgba(28, 231, 131, 0.1) 0%, rgba(28, 231, 131, 0.05) 100%);
-    border-radius: var(--border-radius);
-    padding: 1rem;
-    margin-bottom: 1rem;
-    text-align: center;
-}
-
-.dark-mode .logo-container {
-    background: linear-gradient(135deg, rgba(28, 231, 131, 0.05) 0%, rgba(28, 231, 131, 0.02) 100%);
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45)) brightness(1.06);
 }

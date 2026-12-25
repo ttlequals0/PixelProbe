@@ -76,6 +76,7 @@ class TestWebpackBuild:
         assert 'app.js' in manifest, "app.js should be in manifest"
         assert 'auth.js' in manifest, "auth.js should be in manifest"
         assert 'csrf.js' in manifest, "csrf.js should be in manifest"
+        assert 'theme_init.js' in manifest, "theme_init.js should be in manifest"
         assert 'styles.css' in manifest, "styles.css should be in manifest"
         
         # Check that paths are correct format
@@ -166,6 +167,7 @@ class TestAssetUrlHelper:
         source = (project_root / 'app.py').read_text()
         assert "'login.js': 'js/login.js'" in source
         assert "'api_docs.js': 'js/api_docs.js'" in source
+        assert "'theme_init.js': 'js/theme_init.js'" in source
         assert "No built asset or development fallback" in source
 
     def test_version_and_github_url_in_context(self):
@@ -240,6 +242,20 @@ class TestFrontendSecurityContracts:
         assert 'username.textContent = user.username' in source
         assert 'description.textContent = token.description' in source
         assert "deleteButton.addEventListener('click'" in source
+
+    def test_templates_load_early_theme_init_without_inline_scripts(self):
+        project_root = Path(__file__).parent.parent
+        for template_name in ('index.html', 'login.html', 'api_docs.html'):
+            content = (project_root / 'templates' / template_name).read_text()
+            assert "asset_url('theme_init.js')" in content
+            assert not re.search(r'<script(?![^>]*\bsrc=)[^>]*>', content, re.I), (
+                f"{template_name} must not contain inline <script> blocks"
+            )
+
+    def test_api_docs_template_links_back_to_dashboard(self):
+        content = (Path(__file__).parent.parent / 'templates' / 'api_docs.html').read_text()
+        assert 'href="/"' in content
+        assert 'Back to Dashboard' in content
 
 
 class TestGitignore:
