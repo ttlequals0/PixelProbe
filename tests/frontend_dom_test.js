@@ -618,6 +618,11 @@ async function verifyViewer() {
   assert(declarations('.modal-content').some(([prop, value]) => prop === 'max-height' && value.includes('100dvh')));
   assert(declarations('.modal-body').some(([prop, value]) => prop === 'min-height' && value === '0'));
   assert(declarations('.modal-body').some(([prop, value]) => prop === 'overflow-y' && value === 'auto'));
+  // Mobile filter rail must scroll: non-wrapping toolbar, shrinkable pills, hidden scrollbar.
+  assert(declarations('.toolbar-row').some(([prop, value]) => prop === 'flex-wrap' && value === 'nowrap'));
+  assert(declarations('.filter-pills').some(([prop, value]) => prop === 'min-width' && value === '0'));
+  assert(declarations('.filter-pills').some(([prop, value]) => prop === 'overflow-x' && value === 'auto'));
+  assert(declarations('.filter-pills').some(([prop, value]) => prop === 'scrollbar-width' && value === 'none'));
 
   // The results table compacts by its container width (foldables, small tablets,
   // sidebar open), in tiers: 1100px drops columns 6-8, 760px Type, 640px Size.

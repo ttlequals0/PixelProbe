@@ -168,12 +168,15 @@
 
     .toolbar-row {
         flex-direction: column;
+        flex-wrap: nowrap;
         align-items: stretch;
         gap: 0.6rem;
     }
 
     .filter-pills {
         flex-wrap: nowrap;
+        min-width: 0;
+        max-width: 100%;
         overflow-x: auto;
         gap: 0.4rem;
         padding-bottom: 0.15rem;

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.10.13] - 2026-12-25
+
+### Fixed
+
+- On phones the dashboard status filters (All through Duplicates) were cut off at the right edge and could not be scrolled. The filter row now scrolls sideways with the scrollbar hidden.
+
 ## [2.10.12] - 2026-12-25
 
 ### Added
