@@ -156,6 +156,10 @@ body.dark-mode {
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
+[hidden] {
+    display: none !important;
+}
+
 html {
     background-color: var(--bg-primary);
 }

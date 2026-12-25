@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The duplicate "Match by" panel showed under every filter instead of only Duplicates. Its CSS set `display: flex`, which overrides the `hidden` attribute, so a global `[hidden]` rule now makes `hidden` always win.
+
 ## [2.10.13] - 2026-12-25
 
 ### Fixed

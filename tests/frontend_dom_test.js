@@ -627,6 +627,12 @@ async function verifyViewer() {
   // The results table compacts by its container width (foldables, small tablets,
   // sidebar open), in tiers: 1100px drops columns 6-8, 760px Type, 640px Size.
   const desktopCss = postcss.parse(fs.readFileSync('static/css/desktop.css', 'utf8'));
+  // The hidden attribute must beat author display rules (e.g. #duplicate-controls { display: flex }).
+  const hiddenRule = [];
+  desktopCss.walkRules('[hidden]', rule => {
+    if (rule.parent.type === 'root') rule.walkDecls(decl => hiddenRule.push([decl.prop, decl.value, decl.important]));
+  });
+  assert(hiddenRule.some(([p, v, important]) => p === 'display' && v === 'none' && important === true));
   const tiers = {};
   desktopCss.walkAtRules('container', atRule => {
     const found = tiers[atRule.params] = tiers[atRule.params] || [];
