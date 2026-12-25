@@ -22,7 +22,7 @@ def fix_scan_concurrency():
     db_user = os.environ.get('POSTGRES_USER', 'pixelprobe')
     db_pass = os.environ.get('POSTGRES_PASSWORD', '')
     
-    database_url = f"postgresql://{db_user}:{db_pass}@{db_host}:{db_port}/{db_name}"
+    database_url = f"postgresql+psycopg2://{db_user}:{db_pass}@{db_host}:{db_port}/{db_name}"
     
     logger.info("=" * 50)
     logger.info("PixelProbe Scan Concurrency Fix")

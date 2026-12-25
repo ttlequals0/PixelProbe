@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Passwords longer than 72 bytes still work after the bcrypt 5 upgrade. bcrypt 5 raises an error instead of silently using the first 72 bytes, which would have caused HTTP 500 on login and password change. PixelProbe now passes only the first 72 bytes, as before, so existing hashes keep verifying and nobody needs to reset a password.
 - Clicking a sortable column header's icon now sorts reliably, with keyboard support (`Enter`/`Space`) and `aria-sort` state.
 - Fixed schedule interval editing and saving to use the canonical `interval:<unit>:<value>` format, wired Healthcheck delete and test button state and delete ID resolution, synced Tunables boolean `On`/`Off` switch labels on toggle, auto-reloaded Scan Reports on filter changes, removed shadowed duplicate Trends code and an extra histogram request, escaped dynamic values in System Stats and Trends, fixed `changeCheckSelected` progress monitoring key (`file-changes`), and disabled pagination controls when zero results match.
 
@@ -31,8 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Frontend build tooling: webpack 5.114.4 and jsdom 30.1.3.
-- Python runtime dependencies: APScheduler 3.11.4, Flask-CORS 6.0.5, Flask-WTF 1.3.0, psutil 7.2.2, psycopg2-binary 2.9.13, python-dotenv 1.2.4, PyYAML 6.0.5, requests 2.34.2, pillow-heif 1.9.0, pytz 2026.6, SQLAlchemy 2.0.59.
+- Frontend build tooling: webpack 5.114.4, webpack-cli 8.0.0 (was 6.0.1), and jsdom 31.3.0 (was 30.1.3). Both new majors accept Node 22.22.2.
+- Python runtime dependencies: APScheduler 3.11.4, Flask-CORS 6.0.5, Flask-WTF 1.3.0, psutil 7.2.2, psycopg2-binary 2.9.13, python-dotenv 1.2.4, PyYAML 6.0.5, requests 2.34.2, pillow-heif 1.9.0, pytz 2026.6.
+- Major Python runtime upgrades: gunicorn 27.0.1 (was 23.0.0), redis 8.2.1 (was 5.2.1), celery 5.7.0 (was 5.4.0), kombu 5.7.0 (was 5.6.2), SQLAlchemy 2.1.10 (was 2.0.59), bcrypt 5.1.0 (was 4.3.0), Flask-Limiter 4.1.1 (was 3.9.0), and reportlab 5.2.0 (was 4.2.5). Transitive amqp 5.4.2 and billiard 4.3.2 follow Celery 5.7. `sendfile = False` in `gunicorn.conf.py` still applies under gunicorn 27.
+- The database URL is now built as `postgresql+psycopg2://` because SQLAlchemy 2.1 maps a bare `postgresql://` URL to psycopg 3, which this image does not ship. A `DATABASE_URL` override that still starts with `postgresql://` is rewritten to the psycopg2 driver at startup.
+- Gunicorn 27 rejects requests whose `Transfer-Encoding` does not end in `chunked`, and requests with a malformed `Content-Length`, whitespace before a header colon, or raw non-ASCII bytes in the path. Clients that send these must be fixed.
 
 ## [2.10.11] - 2026-11-04
 

@@ -11,6 +11,11 @@ from pathlib import Path
 # Required before any pixelprobe.config import; set here (not only inside the
 # app fixture) so tests that import config directly also work in isolation
 os.environ.setdefault('SECRET_KEY', 'test-secret-key')
+
+# SQLAlchemy 2.1 maps bare postgresql:// to psycopg 3; the suite uses psycopg2
+_pg_uri = os.environ.get('PIXELPROBE_TEST_POSTGRES_URI', '')
+if _pg_uri.startswith('postgresql://'):
+    os.environ['PIXELPROBE_TEST_POSTGRES_URI'] = _pg_uri.replace('postgresql://', 'postgresql+psycopg2://', 1)
 from flask import Flask
 from flask_sqlalchemy import SQLAlchemy
 
