@@ -2,47 +2,62 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>PixelProbe - Login</title>
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <script src="{{ asset_url('theme_init.js') }}"></script>
     <script src="{{ asset_url('csrf.js') }}"></script>
     <link rel="icon" type="image/png" href="/static/images/pixelprobe-logo.png">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css">
     <style>
         :root {
-            /* Primary colors */
             --primary-green: #1ce783;
+            --primary-green-hover: #17cc73;
             --primary-black: #040405;
-            --gradient-start: #040405;
-            --gradient-end: #183949;
+            --accent-text: #0a7d45;
+            --focus-ring: #0a7d45;
 
-            /* Light mode colors */
-            --bg-primary: #f8f9fa;
+            --bg-primary: #f4f6f8;
             --bg-secondary: #ffffff;
-            --bg-tertiary: #e9ecef;
-            --text-primary: #212529;
-            --text-secondary: #6c757d;
-            --border-color: #dee2e6;
-            --shadow-sm: 0 0.125rem 0.25rem rgba(0,0,0,0.075);
-            --shadow-md: 0 0.5rem 1rem rgba(0,0,0,0.15);
+            --bg-tertiary: #e9edf2;
+            --text-primary: #1a1f24;
+            --text-secondary: #525c66;
+            --border-color: #d8dfe6;
+            --shadow-md: 0 12px 32px rgba(15, 23, 42, 0.12);
 
-            /* Component colors */
-            --success-color: #28a745;
-            --warning-color: #ffc107;
-            --danger-color: #dc3545;
-            --info-color: #17a2b8;
+            --status-success-text: #0f7a3a;
+            --status-success-bg: #e6f6ec;
+            --status-success-border: rgba(15, 122, 58, 0.25);
+            --status-danger-text: #b4232c;
+            --status-danger-bg: #fdebec;
+            --status-danger-border: rgba(180, 35, 44, 0.25);
+            --status-warning-text: #8a5a00;
+            --status-warning-bg: #fff6db;
+            --status-warning-border: rgba(138, 90, 0, 0.25);
         }
 
-        /* Dark mode variables */
+        :root.dark-mode,
         body.dark-mode {
+            --accent-text: #1ce783;
+            --focus-ring: #1ce783;
+
             --bg-primary: #0a0a0b;
-            --bg-secondary: #1a1a1b;
-            --bg-tertiary: #2a2a2b;
-            --text-primary: #ffffff;
-            --text-secondary: #adb5bd;
-            --border-color: #343a40;
-            --shadow-sm: 0 0.125rem 0.25rem rgba(0,0,0,0.5);
-            --shadow-md: 0 0.5rem 1rem rgba(0,0,0,0.7);
+            --bg-secondary: #161719;
+            --bg-tertiary: #232528;
+            --text-primary: #f3f4f6;
+            --text-secondary: #a6b0ba;
+            --border-color: #2c2f34;
+            --shadow-md: 0 16px 40px rgba(0, 0, 0, 0.65);
+
+            --status-success-text: #4ade80;
+            --status-success-bg: rgba(74, 222, 128, 0.14);
+            --status-success-border: rgba(74, 222, 128, 0.3);
+            --status-danger-text: #ff7b86;
+            --status-danger-bg: rgba(255, 123, 134, 0.14);
+            --status-danger-border: rgba(255, 123, 134, 0.3);
+            --status-warning-text: #facc15;
+            --status-warning-bg: rgba(250, 204, 21, 0.14);
+            --status-warning-border: rgba(250, 204, 21, 0.3);
         }
 
         * {
@@ -53,180 +68,188 @@
 
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            background: linear-gradient(135deg, var(--gradient-start) 0%, var(--gradient-end) 100%);
-            min-height: 100vh;
+            background: radial-gradient(circle at top right, #dff5ea 0%, var(--bg-primary) 55%);
+            color: var(--text-primary);
+            min-height: 100dvh;
             display: flex;
             align-items: center;
             justify-content: center;
-            padding: 20px;
-            transition: background 0.3s ease;
+            padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
         }
 
+        :root.dark-mode body,
         body.dark-mode {
-            background: linear-gradient(135deg, #0a0a0b 0%, #1a1a1b 100%);
+            background: radial-gradient(circle at top right, #122620 0%, #0a0a0b 55%);
         }
 
         .login-container {
             background: var(--bg-secondary);
-            border-radius: 12px;
+            border: 1px solid var(--border-color);
+            border-radius: 14px;
             box-shadow: var(--shadow-md);
             width: 100%;
             max-width: 400px;
-            padding: 40px;
-            animation: slideUp 0.5s ease;
+            padding: 36px 32px;
             position: relative;
-        }
-
-        @keyframes slideUp {
-            from {
-                opacity: 0;
-                transform: translateY(30px);
-            }
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
         }
 
         .logo-container {
             text-align: center;
-            margin-bottom: 30px;
+            margin-bottom: 24px;
         }
 
         .logo {
-            width: 120px;
-            height: 120px;
-            margin-bottom: 15px;
+            width: 96px;
+            height: 96px;
+            margin-bottom: 12px;
         }
 
         h1 {
             color: var(--text-primary);
-            font-size: 28px;
-            font-weight: 600;
+            font-size: 26px;
+            font-weight: 700;
+            letter-spacing: -0.02em;
             text-align: center;
-            margin-bottom: 10px;
+            margin-bottom: 6px;
         }
 
         .subtitle {
             color: var(--text-secondary);
             font-size: 14px;
             text-align: center;
-            margin-bottom: 30px;
         }
 
         .form-group {
-            margin-bottom: 20px;
+            margin-bottom: 16px;
         }
 
         label {
             display: block;
             color: var(--text-secondary);
-            font-size: 14px;
-            font-weight: 500;
-            margin-bottom: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            margin-bottom: 6px;
         }
 
         input[type="text"],
         input[type="password"],
         input[type="email"] {
             width: 100%;
-            padding: 12px 15px;
+            min-height: 44px;
+            padding: 10px 14px;
             border: 1px solid var(--border-color);
-            border-radius: 6px;
-            font-size: 15px;
-            transition: all 0.3s;
+            border-radius: 8px;
+            font-size: 16px;
             background: var(--bg-primary);
             color: var(--text-primary);
+            transition: border-color 0.2s ease;
+        }
+
+        input:focus-visible,
+        button:focus-visible {
+            outline: 2px solid var(--focus-ring);
+            outline-offset: 2px;
         }
 
         input[type="text"]:focus,
         input[type="password"]:focus,
         input[type="email"]:focus {
-            outline: none;
-            border-color: var(--primary-green);
-            box-shadow: 0 0 0 3px rgba(28, 231, 131, 0.1);
+            border-color: var(--focus-ring);
         }
 
         .checkbox-group {
             display: flex;
             align-items: center;
+            gap: 8px;
+            min-height: 40px;
             margin-bottom: 20px;
         }
 
         input[type="checkbox"] {
-            margin-right: 8px;
+            width: 18px;
+            height: 18px;
+            accent-color: var(--primary-green);
         }
 
         .checkbox-label {
             color: var(--text-secondary);
             font-size: 14px;
+            font-weight: 500;
+            margin: 0;
+            cursor: pointer;
         }
 
         .btn {
             width: 100%;
-            padding: 12px;
-            background: linear-gradient(135deg, var(--gradient-start) 0%, var(--gradient-end) 100%);
-            color: white;
+            min-height: 44px;
+            padding: 11px 16px;
+            background: var(--primary-green);
+            color: var(--primary-black);
             border: none;
-            border-radius: 6px;
-            font-size: 16px;
-            font-weight: 600;
+            border-radius: 8px;
+            font-size: 15px;
+            font-weight: 700;
             cursor: pointer;
-            transition: transform 0.2s, box-shadow 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            transition: background-color 0.2s ease, transform 0.2s ease;
         }
 
-        .btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 7px 14px rgba(0, 0, 0, 0.15);
-        }
-
-        .btn:active {
-            transform: translateY(0);
+        @media (hover: hover) and (pointer: fine) {
+            .btn:hover:not(:disabled) {
+                background: var(--primary-green-hover);
+                transform: translateY(-1px);
+            }
         }
 
         .btn:disabled {
-            opacity: 0.6;
+            opacity: 0.65;
             cursor: not-allowed;
         }
 
         .error-message {
-            background-color: #fee;
-            color: #c33;
-            padding: 10px;
-            border-radius: 6px;
-            margin-bottom: 20px;
-            font-size: 14px;
+            background-color: var(--status-danger-bg);
+            color: var(--status-danger-text);
+            border: 1px solid var(--status-danger-border);
+            padding: 10px 14px;
+            border-radius: 8px;
+            margin-bottom: 18px;
+            font-size: 13.5px;
             display: none;
         }
 
         .success-message {
-            background-color: #efe;
-            color: #3c3;
-            padding: 10px;
-            border-radius: 6px;
-            margin-bottom: 20px;
-            font-size: 14px;
+            background-color: var(--status-success-bg);
+            color: var(--status-success-text);
+            border: 1px solid var(--status-success-border);
+            padding: 10px 14px;
+            border-radius: 8px;
+            margin-bottom: 18px;
+            font-size: 13.5px;
             display: none;
         }
 
         .first-run-notice {
-            background-color: #fff3cd;
-            color: #856404;
-            padding: 15px;
-            border-radius: 6px;
-            margin-bottom: 20px;
-            font-size: 14px;
+            background-color: var(--status-warning-bg);
+            color: var(--status-warning-text);
+            border: 1px solid var(--status-warning-border);
+            padding: 12px 14px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+            font-size: 13.5px;
+            line-height: 1.45;
         }
 
         .loading-spinner {
             display: none;
-            width: 20px;
-            height: 20px;
-            border: 3px solid #f3f3f3;
-            border-top: 3px solid #667eea;
+            width: 18px;
+            height: 18px;
+            border: 2.5px solid rgba(4, 4, 5, 0.25);
+            border-top-color: var(--primary-black);
             border-radius: 50%;
-            animation: spin 1s linear infinite;
-            margin: 0 auto;
+            animation: spin 0.8s linear infinite;
         }
 
         @keyframes spin {
@@ -240,49 +263,56 @@
             margin-top: 5px;
         }
 
-        /* Theme toggle */
         .theme-toggle {
             position: absolute;
-            top: 20px;
-            right: 20px;
-            background: transparent;
+            top: 18px;
+            right: 18px;
+            width: 40px;
+            height: 40px;
+            background: var(--bg-tertiary);
             border: 1px solid var(--border-color);
-            border-radius: 20px;
-            padding: 8px 12px;
+            border-radius: 999px;
             cursor: pointer;
             display: flex;
             align-items: center;
-            gap: 8px;
-            color: var(--text-secondary);
-            transition: all 0.3s;
+            justify-content: center;
+            color: var(--text-primary);
+            transition: background-color 0.2s ease;
         }
 
         .theme-toggle:hover {
-            background: var(--bg-tertiary);
+            background: var(--border-color);
         }
 
         .theme-toggle i {
-            font-size: 16px;
+            font-size: 15px;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                transition-duration: 0.01ms !important;
+            }
         }
     </style>
 </head>
 <body>
     <div class="login-container">
-        <button class="theme-toggle" id="themeToggle" title="Toggle theme">
-            <i class="fas fa-moon" id="themeIcon"></i>
+        <button type="button" class="theme-toggle" id="themeToggle" title="Toggle theme" aria-label="Toggle color theme">
+            <i class="fas fa-moon" id="themeIcon" aria-hidden="true"></i>
         </button>
         <div class="logo-container">
             <img src="/static/images/pixelprobe-logo.svg" alt="PixelProbe Logo" class="logo">
             <h1>PixelProbe</h1>
-            <p class="subtitle">Media Corruption Detection System</p>
+            <p class="subtitle">Media Integrity Scanner</p>
         </div>
 
         <div id="firstRunNotice" class="first-run-notice" style="display: none;">
             <strong>Welcome.</strong> Create an admin password to get started.
         </div>
 
-        <div id="errorMessage" class="error-message"></div>
-        <div id="successMessage" class="success-message"></div>
+        <div id="errorMessage" class="error-message" role="alert"></div>
+        <div id="successMessage" class="success-message" role="status"></div>
 
         <form id="loginForm">
             <div id="usernameGroup" class="form-group">
@@ -317,8 +347,8 @@
             </div>
 
             <button type="submit" class="btn" id="submitBtn">
+                <div class="loading-spinner" id="loadingSpinner" aria-hidden="true"></div>
                 <span id="btnText">Sign In</span>
-                <div class="loading-spinner" id="loadingSpinner"></div>
             </button>
         </form>
     </div>

@@ -129,6 +129,10 @@ if os.environ.get('DATABASE_URL'):
     logger.warning("DATABASE_URL is deprecated since v2.2.0. Use POSTGRES_HOST, POSTGRES_USER, etc. instead.")
     logger.warning("DATABASE_URL support will be removed in v2.3.0.")
     app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL')
+    # SQLAlchemy 2.1 maps a bare postgresql:// URL to psycopg 3; this image ships psycopg2
+    if app.config['SQLALCHEMY_DATABASE_URI'].startswith('postgresql://'):
+        app.config['SQLALCHEMY_DATABASE_URI'] = app.config['SQLALCHEMY_DATABASE_URI'].replace(
+            'postgresql://', 'postgresql+psycopg2://', 1)
     if not app.config['SQLALCHEMY_DATABASE_URI'].startswith('postgresql'):
         # PostgreSQL-specific connect_args (timezone pin, connect_timeout)
         # are invalid keyword arguments for other drivers' connect()
@@ -359,6 +363,7 @@ def inject_assets():
             'csrf.js': 'js/csrf.js',
             'login.js': 'js/login.js',
             'api_docs.js': 'js/api_docs.js',
+            'theme_init.js': 'js/theme_init.js',
             'styles.css': 'css/styles.css',
         }
         source = source_assets.get(filename)

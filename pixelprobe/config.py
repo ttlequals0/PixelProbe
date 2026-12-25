@@ -59,13 +59,13 @@ class Config:
     if not POSTGRES_PASSWORD:
         logger.warning("POSTGRES_PASSWORD not set - using PostgreSQL without password")
         SQLALCHEMY_DATABASE_URI = (
-            f"postgresql://{POSTGRES_USER}@"
+            f"postgresql+psycopg2://{POSTGRES_USER}@"
             f"{POSTGRES_HOST}:{POSTGRES_PORT}/{POSTGRES_DB}"
         )
     else:
         # Default URL format - will be adjusted in init_app if password has special chars
         SQLALCHEMY_DATABASE_URI = (
-            f"postgresql://{POSTGRES_USER}:{POSTGRES_PASSWORD}@"
+            f"postgresql+psycopg2://{POSTGRES_USER}:{POSTGRES_PASSWORD}@"
             f"{POSTGRES_HOST}:{POSTGRES_PORT}/{POSTGRES_DB}"
         )
     
@@ -133,7 +133,7 @@ class Config:
             # URL-encode the password to handle special characters safely
             encoded_password = quote_plus(cls.POSTGRES_PASSWORD)
             complete_uri = (
-                f"postgresql://{cls.POSTGRES_USER}:{encoded_password}@"
+                f"postgresql+psycopg2://{cls.POSTGRES_USER}:{encoded_password}@"
                 f"{cls.POSTGRES_HOST}:{cls.POSTGRES_PORT}/{cls.POSTGRES_DB}"
             )
             
@@ -195,12 +195,12 @@ class TestingConfig(Config):
     # Build test database URI
     if not Config.POSTGRES_PASSWORD:
         SQLALCHEMY_DATABASE_URI = (
-            f"postgresql://{Config.POSTGRES_USER}@"
+            f"postgresql+psycopg2://{Config.POSTGRES_USER}@"
             f"{Config.POSTGRES_HOST}:{Config.POSTGRES_PORT}/{POSTGRES_DB}"
         )
     else:
         SQLALCHEMY_DATABASE_URI = (
-            f"postgresql://{Config.POSTGRES_USER}:{Config.POSTGRES_PASSWORD}@"
+            f"postgresql+psycopg2://{Config.POSTGRES_USER}:{Config.POSTGRES_PASSWORD}@"
             f"{Config.POSTGRES_HOST}:{Config.POSTGRES_PORT}/{POSTGRES_DB}"
         )
     

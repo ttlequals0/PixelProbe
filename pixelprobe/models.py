@@ -1052,9 +1052,14 @@ class User(UserMixin, db.Model):
     # Relationship to API tokens
     api_tokens = db.relationship('APIToken', back_populates='user', cascade='all, delete-orphan')
 
+    @staticmethod
+    def _password_bytes(password):
+        # bcrypt 5 raises past 72 bytes; keep the old truncation so existing hashes still verify
+        return password.encode('utf-8')[:72]
+
     def set_password(self, password):
         """Hash and set the user's password"""
-        self.password_hash = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+        self.password_hash = bcrypt.hashpw(self._password_bytes(password), bcrypt.gensalt()).decode('utf-8')
 
     def get_id(self):
         return f'{self.id}:{self.session_generation}'
@@ -1063,7 +1068,7 @@ class User(UserMixin, db.Model):
         """Check if the provided password matches the hash"""
         if not self.password_hash:
             return False
-        return bcrypt.checkpw(password.encode('utf-8'), self.password_hash.encode('utf-8'))
+        return bcrypt.checkpw(self._password_bytes(password), self.password_hash.encode('utf-8'))
 
     def generate_api_token(self, description=None):
         """Generate a new API token for this user"""

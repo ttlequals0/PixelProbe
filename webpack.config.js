@@ -14,6 +14,7 @@ module.exports = (env, argv) => {
       auth: './static/js/auth.js',
       login: './static/js/login.js',
       api_docs: './static/js/api_docs.js',
+      theme_init: './static/js/theme_init.js',
       styles: [
         './static/css/desktop.css',
         './static/css/mobile.css',

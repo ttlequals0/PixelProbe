@@ -70,7 +70,13 @@ const MAX_VISIBLE_ACTIVE_FILES = 4;
 // Theme Management
 class ThemeManager {
     constructor() {
-        this.theme = localStorage.getItem('theme') || 'light';
+        const stored = localStorage.getItem('theme');
+        if (stored === 'dark' || stored === 'light') {
+            this.theme = stored;
+        } else {
+            const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            this.theme = prefersDark ? 'dark' : 'light';
+        }
         this.init();
     }
 
@@ -80,8 +86,14 @@ class ThemeManager {
     }
 
     applyTheme() {
-        document.body.classList.toggle('dark-mode', this.theme === 'dark');
+        const isDark = this.theme === 'dark';
+        document.documentElement.classList.toggle('dark-mode', isDark);
+        document.documentElement.dataset.theme = this.theme;
+        document.body.classList.toggle('dark-mode', isDark);
         this.updateToggleUI();
+        if (window.app && typeof window.app.refreshOpenTrendsCharts === 'function') {
+            window.app.refreshOpenTrendsCharts();
+        }
     }
 
     toggle() {
@@ -95,7 +107,7 @@ class ThemeManager {
         if (toggle) {
             toggle.checked = this.theme === 'dark';
         }
-        
+
         const icon = document.querySelector('.theme-icon');
         if (icon) {
             icon.className = `theme-icon fas fa-${this.theme === 'dark' ? 'moon' : 'sun'}`;
@@ -178,11 +190,11 @@ class SidebarManager {
         this.sidebar = document.querySelector('.sidebar');
         this.overlay = document.querySelector('.sidebar-overlay');
         this.toggleBtn = document.querySelector('.sidebar-toggle-btn');
+        this.floatingTooltip = null;
         this.init();
     }
 
     init() {
-        // Single toggle button handles both mobile and desktop
         if (this.toggleBtn) {
             this.toggleBtn.addEventListener('click', () => {
                 if (window.innerWidth <= 768) {
@@ -192,12 +204,11 @@ class SidebarManager {
                 }
             });
         }
-        
+
         if (this.overlay) {
             this.overlay.addEventListener('click', () => this.closeMobile());
         }
 
-        // Close sidebar on navigation item click (mobile)
         document.querySelectorAll('.nav-item').forEach(item => {
             item.addEventListener('click', () => {
                 if (window.innerWidth <= 768) {
@@ -205,7 +216,7 @@ class SidebarManager {
                 }
             });
         });
-        
+
         // Restore desktop sidebar state from localStorage. Without a stored
         // choice, unfolded foldables and small tablets start collapsed so
         // the results table gets the width.
@@ -216,40 +227,102 @@ class SidebarManager {
         if (isCollapsed && window.innerWidth > 768) {
             this.sidebar?.classList.add('collapsed');
             this.updateToggleIcon(true);
+        } else {
+            this.syncAriaExpanded();
         }
-        
-        // Allow clicking sidebar header to expand when collapsed
+
         const sidebarHeader = document.querySelector('.sidebar-header');
         if (sidebarHeader) {
-            sidebarHeader.addEventListener('click', () => {
+            const expandFromHeader = () => {
                 if (this.sidebar?.classList.contains('collapsed') && window.innerWidth > 768) {
                     this.toggleDesktop();
                 }
+            };
+            sidebarHeader.addEventListener('click', expandFromHeader);
+            sidebarHeader.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    expandFromHeader();
+                }
             });
+        }
+
+        this.setupCollapsedTooltips();
+        window.addEventListener('resize', () => this.handleResize());
+    }
+
+    setupCollapsedTooltips() {
+        if (!this.sidebar) return;
+        const hide = () => this.hideFloatingTooltip();
+        const show = (item) => {
+            if (!this.sidebar.classList.contains('collapsed') || window.innerWidth <= 768) return;
+            const text = item.dataset.tooltip || item.getAttribute('title');
+            if (!text) return;
+            this.hideFloatingTooltip();
+            const rect = item.getBoundingClientRect();
+            const tip = document.createElement('div');
+            tip.className = 'sidebar-floating-tooltip';
+            tip.textContent = text;
+            tip.style.left = `${rect.right + 10}px`;
+            tip.style.top = `${rect.top + rect.height / 2}px`;
+            document.body.appendChild(tip);
+            this.floatingTooltip = tip;
+        };
+        this.sidebar.querySelectorAll('.nav-item').forEach(item => {
+            item.addEventListener('mouseenter', () => show(item));
+            item.addEventListener('focusin', () => show(item));
+            item.addEventListener('mouseleave', hide);
+            item.addEventListener('focusout', hide);
+        });
+        this.sidebar.addEventListener('scroll', hide);
+    }
+
+    hideFloatingTooltip() {
+        if (this.floatingTooltip) {
+            this.floatingTooltip.remove();
+            this.floatingTooltip = null;
+        }
+    }
+
+    handleResize() {
+        this.hideFloatingTooltip();
+        if (window.innerWidth > 768) {
+            this.closeMobile();
+        }
+        this.syncAriaExpanded();
+    }
+
+    syncAriaExpanded() {
+        if (!this.toggleBtn) return;
+        if (window.innerWidth <= 768) {
+            const isOpen = Boolean(this.sidebar?.classList.contains('active'));
+            this.toggleBtn.setAttribute('aria-expanded', String(isOpen));
+        } else {
+            const isExpanded = !this.sidebar?.classList.contains('collapsed');
+            this.toggleBtn.setAttribute('aria-expanded', String(isExpanded));
         }
     }
 
     toggleMobile() {
         this.sidebar?.classList.toggle('active');
         this.overlay?.classList.toggle('active');
+        this.syncAriaExpanded();
     }
 
     closeMobile() {
         this.sidebar?.classList.remove('active');
         this.overlay?.classList.remove('active');
+        this.syncAriaExpanded();
     }
-    
+
     toggleDesktop() {
+        this.hideFloatingTooltip();
         this.sidebar?.classList.toggle('collapsed');
-        
-        // Save state to localStorage
-        const isCollapsed = this.sidebar?.classList.contains('collapsed');
+        const isCollapsed = Boolean(this.sidebar?.classList.contains('collapsed'));
         localStorage.setItem('sidebarCollapsed', isCollapsed);
-        
-        // Update button icon
         this.updateToggleIcon(isCollapsed);
     }
-    
+
     updateToggleIcon(isCollapsed) {
         if (this.toggleBtn && window.innerWidth > 768) {
             const icon = this.toggleBtn.querySelector('i');
@@ -258,6 +331,7 @@ class SidebarManager {
             }
             this.toggleBtn.title = isCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
         }
+        this.syncAriaExpanded();
     }
 }
 
@@ -508,12 +582,17 @@ class StatsDashboard {
 
     renderStats(stats) {
         // Total files and integrity coverage use the same full inventory population.
-        this.updateStatCard('total-files', stats.total_files);
-        this.updateStatCard('healthy-files', stats.healthy_files);
-        this.updateStatCard('corrupted-files', stats.corrupted_files);
-        this.updateStatCard('warning-files', stats.warning_files || 0);
-        this.updateStatCard('bitrot-files', (stats.integrity && stats.integrity.bitrot_suspected) || 0);
-        this.updateStatCard('pending-files', stats.pending_files);
+        const corruptedCount = stats.corrupted_files || 0;
+        const warningCount = stats.warning_files || 0;
+        const bitrotCount = (stats.integrity && stats.integrity.bitrot_suspected) || 0;
+        const pendingCount = stats.pending_files || 0;
+
+        this.updateStatCard('total-files', stats.total_files, 'neutral');
+        this.updateStatCard('healthy-files', stats.healthy_files, 'healthy');
+        this.updateStatCard('corrupted-files', corruptedCount, corruptedCount > 0 ? 'danger' : 'muted');
+        this.updateStatCard('warning-files', warningCount, warningCount > 0 ? 'warning' : 'muted');
+        this.updateStatCard('bitrot-files', bitrotCount, bitrotCount > 0 ? 'bitrot' : 'muted');
+        this.updateStatCard('pending-files', pendingCount, pendingCount > 0 ? 'info' : 'muted');
         this.renderDuplicateStats(stats);
         this.updateStatCard('scanning-files', stats.scanning_files);
         this.lastIntegrity = stats.integrity || null;
@@ -667,10 +746,14 @@ class StatsDashboard {
         }
     }
 
-    updateStatCard(id, value) {
+    updateStatCard(id, value, tone = null) {
         const element = document.querySelector(`#${id}`);
         if (element) {
             element.textContent = value.toLocaleString();
+            if (tone) {
+                const card = element.closest('.stat-card');
+                if (card) card.dataset.tone = tone;
+            }
         }
     }
 
@@ -1425,49 +1508,37 @@ class ProgressManager {
         this.update(100, completionMessage);
         this.stopMonitoring();
         
-        // For scan completion, reload the page after a short delay
-        if (operationType === 'scan') {
-            setTimeout(() => {
-                window.location.reload();
-            }, 2000);
-        } else {
-            // For other operations, refresh data and hide progress bar
-            if (this.app) {
-                await this.app.stats.updateStats();
-                
-                // Only reload table for cleanup operations
-                if (operationType === 'cleanup') {
-                    await this.app.table.loadData();
-                }
+        // Refresh data in place instead of full page reload so filters and scroll stay intact
+        if (this.app) {
+            await this.app.stats.updateStats();
+            if (operationType === 'scan' || operationType === 'cleanup' || operationType === 'file-changes') {
+                await this.app.table.loadData();
             }
-            
-            setTimeout(async () => {
-                // If another operation started monitoring during the 5s
-                // message window, it owns the progress view now - do not
-                // hijack it
-                if (this.checkInterval) return;
-                this.hide();
-                const kept = this.startedHere ? this._keptRecords : 0;
-                this._keptRecords = 0;
-                await this.resumeScanMonitorIfRunning();
-                // Only ask when nothing else has taken the progress view: a
-                // scan resumed above owns it now.
-                if (operationType === 'cleanup' && kept > 0 && !this.checkInterval) {
-                    await this.offerToConfirmKeptRecords(kept);
-                }
-            }, 5000);
         }
+
+        setTimeout(async () => {
+            // If another operation started monitoring during the message window,
+            // it owns the progress view now - do not hijack it
+            if (this.checkInterval) return;
+            this.hide();
+            const kept = this.startedHere ? this._keptRecords : 0;
+            this._keptRecords = 0;
+            await this.resumeScanMonitorIfRunning();
+            if (operationType === 'cleanup' && kept > 0 && !this.checkInterval) {
+                await this.offerToConfirmKeptRecords(kept);
+            }
+        }, operationType === 'scan' ? 3500 : 5000);
     }
 
     async offerToConfirmKeptRecords(keptCount) {
-        // Whether a folder was deleted or went offline is a question only the
-        // operator can answer, so ask instead of guessing.
-        const confirmed = confirm(
+        const message =
             `${keptCount.toLocaleString()} record(s) could not be confirmed as deleted: ` +
             `nothing readable is left where those files were, which is what a deleted folder ` +
-            `and an offline drive both look like.\n\nIf you deleted those files, click OK to ` +
-            `remove their records. If a drive is offline, click Cancel and run cleanup again ` +
-            `once it is back.`);
+            `and an offline drive both look like. If you deleted those files, confirm to ` +
+            `remove their records. If a drive is offline, cancel and run cleanup again once it is back.`;
+        const confirmed = this.app && typeof this.app.showConfirmModal === 'function'
+            ? await this.app.showConfirmModal('Remove Unverified Records', message, { confirmText: 'Remove Records', danger: true })
+            : false;
         if (!confirmed) return;
 
         try {
@@ -1475,8 +1546,6 @@ class ProgressManager {
             this.startedHere = true;
             this.startMonitoring('cleanup');
         } catch (error) {
-            // Keep the count so the offer survives a cleanup that is already
-            // running (a schedule can start one in this window).
             this._keptRecords = keptCount;
             this.app.showNotification(
                 'Could not start cleanup. It may already be running. Try again shortly.',
@@ -1485,9 +1554,6 @@ class ProgressManager {
     }
 
     async resumeScanMonitorIfRunning() {
-        // A media scan may still be running (concurrent operations are
-        // allowed); resume its monitor so the UI returns to the scan progress
-        // view instead of stranding the user
         try {
             const scanStatus = await this.api.getScanStatus();
             if (scanStatus.is_scanning) {
@@ -1495,23 +1561,18 @@ class ProgressManager {
                 return;
             }
         } catch (error) {
-            // Fall through and re-enable the buttons: a wrongly enabled Start
-            // Scan is rejected server-side while a wrongly disabled one
-            // strands the UI
+            // Fall through and re-enable the buttons
         }
         this.updateScanButtons(false);
     }
 
-
     showFileChangesResults(result) {
-        // Show file changes in a modal or alert
         const changedFiles = result.changed_files || [];
-        if (changedFiles.length > 0) {
-            let message = `Found ${changedFiles.length} changed files:\n\n`;
-            changedFiles.forEach(file => {
-                message += `${file.file_path} - ${file.change_type}\n`;
-            });
-            alert(message);
+        if (changedFiles.length > 0 && this.app) {
+            this.app.showNotification(
+                `Integrity check found ${changedFiles.length} changed file(s). Open Scan Reports for the full list.`,
+                'warning'
+            );
         }
     }
 }
@@ -1564,17 +1625,6 @@ class TableManager {
     }
 
     bindEvents() {
-        // Pagination
-        document.querySelectorAll('[data-page]').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                const page = e.target.dataset.page;
-                if (page === 'prev') this.currentPage--;
-                else if (page === 'next') this.currentPage++;
-                else this.currentPage = parseInt(page);
-                this.loadData();
-            });
-        });
-
         // Items per page
         const perPageSelect = document.querySelector('#items-per-page');
         if (perPageSelect) {
@@ -1585,44 +1635,52 @@ class TableManager {
             });
         }
 
-        // Sort headers
+        // Sort headers (click + keyboard, reading currentTarget so child icons work)
+        const handleSort = (header) => {
+            const field = header.dataset.sort;
+            if (!field) return;
+            if (this.sortField === field) {
+                this.sortOrder = this.sortOrder === 'asc' ? 'desc' : 'asc';
+            } else {
+                this.sortField = field;
+                this.sortOrder = 'desc';
+            }
+            this.updateSortIndicators();
+            this.loadData();
+        };
         document.querySelectorAll('th[data-sort]').forEach(header => {
-            header.addEventListener('click', (e) => {
-                const field = e.target.dataset.sort;
-                if (this.sortField === field) {
-                    this.sortOrder = this.sortOrder === 'asc' ? 'desc' : 'asc';
-                } else {
-                    this.sortField = field;
-                    this.sortOrder = 'desc';
+            header.addEventListener('click', (e) => handleSort(e.currentTarget));
+            header.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleSort(e.currentTarget);
                 }
-                this.loadData();
             });
         });
+        this.updateSortIndicators();
 
         // Filter buttons
         document.querySelectorAll('[data-filter]').forEach(btn => {
             btn.addEventListener('click', (e) => {
-                // Remove active class from all buttons
-                document.querySelectorAll('[data-filter]').forEach(b => b.classList.remove('active'));
-                // Add active class to clicked button
-                e.target.classList.add('active');
-                
-                // Clear selections when filter changes
-                this.selectedFiles.clear();
-                const selectAllCheckbox = document.querySelector('#select-all');
-                if (selectAllCheckbox) selectAllCheckbox.checked = false;
-                this.updateSelectionUI();
-                
-                this.filter = e.target.dataset.filter;
-                if (this.filter !== 'duplicates') {
-                    this.duplicateIndexNotReady = false;
-                    this.clearDuplicateRetry();
-                    this.renderDuplicateIndexStatus('', false);
+                const targetFilter = e.currentTarget.dataset.filter;
+                this.applyFilter(targetFilter);
+            });
+        });
+
+        // Clickable KPI stat cards synced with filter pills
+        document.querySelectorAll('[data-stat-filter]').forEach(card => {
+            const activateCard = (event) => {
+                if (event.target.closest('button')) return;
+                const targetFilter = card.dataset.statFilter;
+                if (targetFilter) this.applyFilter(targetFilter);
+            };
+            card.addEventListener('click', activateCard);
+            card.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    if (e.target.closest('button')) return;
+                    e.preventDefault();
+                    activateCard(e);
                 }
-                const duplicateControls = document.querySelector('#duplicate-controls');
-                if (duplicateControls) duplicateControls.hidden = this.filter !== 'duplicates';
-                this.currentPage = 1;
-                this.loadData();
             });
         });
 
@@ -1650,30 +1708,46 @@ class TableManager {
                 this.pathFilter = e.target.value;
                 this.currentPage = 1;
                 this.loadData();
-                // Persist selection
-                try { localStorage.setItem('pixelprobe_path_filter', e.target.value); } catch (e) {}
+                try { localStorage.setItem('pixelprobe_path_filter', e.target.value); } catch (err) {}
             });
-            // Restore persisted selection
             try {
                 const saved = localStorage.getItem('pixelprobe_path_filter');
                 if (saved) {
                     this.pathFilter = saved;
                     pathFilter.value = saved;
                 }
-            } catch (e) {}
+            } catch (err) {}
         }
 
-        // Search
+        // Search + clear button
         const searchInput = document.querySelector('#search-input');
+        const searchClearBtn = document.querySelector('#search-clear-btn');
+        const syncClearButton = () => {
+            if (searchClearBtn && searchInput) {
+                searchClearBtn.hidden = searchInput.value.length === 0;
+            }
+        };
         if (searchInput) {
             let searchTimeout;
             searchInput.addEventListener('input', (e) => {
+                syncClearButton();
                 clearTimeout(searchTimeout);
                 searchTimeout = setTimeout(() => {
                     this.searchQuery = e.target.value;
                     this.currentPage = 1;
                     this.loadData();
                 }, 300);
+            });
+            syncClearButton();
+        }
+        if (searchClearBtn && searchInput) {
+            searchClearBtn.addEventListener('click', () => {
+                searchInput.value = '';
+                syncClearButton();
+                this.searchQuery = '';
+                this.currentPage = 1;
+                this.loadData();
+                searchInput.focus();
             });
         }
 
@@ -1692,11 +1766,87 @@ class TableManager {
                     } else {
                         this.selectedFiles.delete(parseInt(cb.value));
                     }
+                    const item = cb.closest('tr, .result-card');
+                    if (item) item.classList.toggle('is-selected', cb.checked);
                 });
-                this.lastClickedCheckbox = null; // Reset last clicked when using select all
+                this.lastClickedCheckbox = null;
                 this.updateSelectionUI();
             });
         }
+    }
+
+    applyFilter(targetFilter) {
+        if (!targetFilter) return;
+        document.querySelectorAll('[data-filter]').forEach(b => {
+            b.classList.toggle('active', b.dataset.filter === targetFilter);
+        });
+        document.querySelectorAll('[data-stat-filter]').forEach(card => {
+            card.classList.toggle('stat-card-active', card.dataset.statFilter === targetFilter);
+        });
+
+        this.selectedFiles.clear();
+        const selectAllCheckbox = document.querySelector('#select-all');
+        if (selectAllCheckbox) selectAllCheckbox.checked = false;
+        this.updateSelectionUI();
+
+        this.filter = targetFilter;
+        if (this.filter !== 'duplicates') {
+            this.duplicateIndexNotReady = false;
+            this.clearDuplicateRetry();
+            this.renderDuplicateIndexStatus('', false);
+        }
+        const duplicateControls = document.querySelector('#duplicate-controls');
+        if (duplicateControls) duplicateControls.hidden = this.filter !== 'duplicates';
+        this.currentPage = 1;
+        this.loadData();
+    }
+
+    resetAllFilters() {
+        const searchInput = document.querySelector('#search-input');
+        const searchClearBtn = document.querySelector('#search-clear-btn');
+        const pathFilter = document.querySelector('#path-filter');
+        if (searchInput) searchInput.value = '';
+        if (searchClearBtn) searchClearBtn.hidden = true;
+        if (pathFilter) pathFilter.value = '';
+        this.searchQuery = '';
+        this.pathFilter = '';
+        try { localStorage.removeItem('pixelprobe_path_filter'); } catch (err) {}
+        this.applyFilter('all');
+    }
+
+    updateSortIndicators() {
+        document.querySelectorAll('th[data-sort]').forEach(header => {
+            const field = header.dataset.sort;
+            const icon = header.querySelector('i');
+            if (field === this.sortField) {
+                header.classList.add('is-sorted');
+                header.setAttribute('aria-sort', this.sortOrder === 'asc' ? 'ascending' : 'descending');
+                if (icon) icon.className = this.sortOrder === 'asc' ? 'fas fa-sort-up' : 'fas fa-sort-down';
+            } else {
+                header.classList.remove('is-sorted');
+                header.setAttribute('aria-sort', 'none');
+                if (icon) icon.className = 'fas fa-sort';
+            }
+        });
+    }
+
+    renderErrorBanner(message) {
+        const banner = document.querySelector('#results-error-banner');
+        if (!banner) return;
+        if (!message) {
+            banner.replaceChildren();
+            banner.hidden = true;
+            return;
+        }
+        const text = document.createElement('span');
+        text.textContent = message;
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn btn-secondary btn-xs';
+        retry.textContent = 'Retry';
+        retry.addEventListener('click', () => this.loadData());
+        banner.replaceChildren(text, retry);
+        banner.hidden = false;
     }
 
     async loadData() {
@@ -1766,14 +1916,31 @@ class TableManager {
                     if (this.inFlightRequests.get(key) === request) this.inFlightRequests.delete(key);
                 }).catch(() => {});
             }
+            const tableContainer = document.querySelector('.table-container');
+            if (tableContainer) {
+                tableContainer.classList.add('is-loading');
+                tableContainer.setAttribute('aria-busy', 'true');
+            }
             const data = await request;
+            if (tableContainer) {
+                tableContainer.classList.remove('is-loading');
+                tableContainer.removeAttribute('aria-busy');
+            }
             if (!data || !Array.isArray(data.results)) return;
             if (params.duplicate_mode && data.duplicate_status && data.duplicate_status.ready === false) {
                 if (generation === this.requestGeneration) this.showDuplicateIndexInitializing(params);
                 return;
             }
-            if (generation === this.requestGeneration) this.acceptResults(data, params);
+            if (generation === this.requestGeneration) {
+                this.renderErrorBanner('');
+                this.acceptResults(data, params);
+            }
         } catch (error) {
+            const tableContainer = document.querySelector('.table-container');
+            if (tableContainer) {
+                tableContainer.classList.remove('is-loading');
+                tableContainer.removeAttribute('aria-busy');
+            }
             if (generation === this.requestGeneration && this.filter === 'duplicates') {
                 const duplicateStatus = error && error.data && error.data.duplicate_status;
                 if (duplicateStatus && duplicateStatus.ready === false) {
@@ -1784,6 +1951,8 @@ class TableManager {
                         ? 'Duplicate results could not be refreshed. Showing the last available results.'
                         : 'Duplicate results are unavailable. Refresh will retry.', Boolean(hasMatchingData));
                 }
+            } else if (generation === this.requestGeneration) {
+                this.renderErrorBanner('Could not load scan results. Check the connection and try again.');
             }
         }
     }
@@ -1853,10 +2022,29 @@ class TableManager {
         status.classList.toggle('is-stale', Boolean(stale && message));
     }
 
+    createEmptyState() {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'results-empty-state';
+        const hasFilters = this.filter !== 'all' || Boolean(this.searchQuery && this.searchQuery.trim()) || Boolean(this.pathFilter);
+        const msg = document.createElement('p');
+        msg.textContent = hasFilters
+            ? 'No files match the active filters.'
+            : 'No scanned files yet. Start a scan to inspect your media library.';
+        wrapper.appendChild(msg);
+        if (hasFilters) {
+            const resetBtn = document.createElement('button');
+            resetBtn.type = 'button';
+            resetBtn.className = 'btn btn-secondary btn-sm';
+            resetBtn.textContent = 'Reset filters';
+            resetBtn.addEventListener('click', () => this.resetAllFilters());
+            wrapper.appendChild(resetBtn);
+        }
+        return wrapper;
+    }
+
     renderTable(data) {
-        // Check if mobile
         const isMobile = window.innerWidth <= 768;
-        
+
         if (isMobile) {
             document.querySelector('#results-tbody')?.replaceChildren();
             this.renderMobileCards(data);
@@ -1865,9 +2053,18 @@ class TableManager {
             const tbody = document.querySelector('#results-tbody');
             if (!tbody) return;
 
+            if (data.results.length === 0) {
+                const emptyRow = document.createElement('tr');
+                const emptyCell = document.createElement('td');
+                emptyCell.colSpan = 9;
+                emptyCell.appendChild(this.createEmptyState());
+                emptyRow.appendChild(emptyCell);
+                tbody.replaceChildren(emptyRow);
+                return;
+            }
+
             tbody.replaceChildren(...data.results.map(file => this.renderRow(file)));
 
-            // Re-bind checkbox events with shift-select support
             tbody.querySelectorAll('.file-checkbox').forEach(cb => {
                 cb.addEventListener('click', (e) => {
                     this.handleCheckboxClick(e, data.results);
@@ -1879,7 +2076,6 @@ class TableManager {
     renderMobileCards(data) {
         let container = document.querySelector('.mobile-results');
         if (!container) {
-            // Create mobile results container if it doesn't exist
             const tableContainer = document.querySelector('.table-container');
             if (!tableContainer) return;
 
@@ -1889,9 +2085,13 @@ class TableManager {
             container = mobileContainer;
         }
 
+        if (data.results.length === 0) {
+            container.replaceChildren(this.createEmptyState());
+            return;
+        }
+
         container.replaceChildren(...data.results.map(file => this.renderMobileCard(file)));
 
-        // Re-bind checkbox events for mobile with shift-select support
         container.querySelectorAll('.file-checkbox').forEach(cb => {
             cb.addEventListener('click', (e) => {
                 this.handleCheckboxClick(e, data.results);
@@ -1901,39 +2101,80 @@ class TableManager {
 
     renderMobileCard(file) {
         const card = document.createElement('div');
-        card.className = 'result-card';
-        const status = document.createElement('div');
+        card.className = `result-card${this.selectedFiles.has(file.id) ? ' is-selected' : ''}`;
+
+        const header = document.createElement('div');
+        header.className = 'result-card-header';
+        const status = document.createElement('span');
         const verdict = fileStatus(file);
         status.className = `badge badge-${verdict.cls}`;
         status.textContent = verdict.text;
+        header.append(status, this.createFileCheckbox(file));
+
         const path = document.createElement('div');
         path.className = 'file-path';
         path.textContent = file.file_path;
         path.title = file.file_path;
+        if (file.duplicate_group_size > 1) path.appendChild(this.createDuplicateLabel(file));
+
         const info = document.createElement('div');
         info.className = 'file-info';
-        for (const value of [this.formatFileSize(file.file_size), file.file_type || 'Unknown']) {
-            const span = document.createElement('span'); span.textContent = value; info.appendChild(span);
+        const metaParts = [this.formatFileSize(file.file_size), file.file_type || 'Unknown', file.scan_tool || 'N/A'];
+        metaParts.forEach((value, idx) => {
+            if (idx > 0) {
+                const dot = document.createElement('span');
+                dot.className = 'card-meta-dot';
+                dot.setAttribute('aria-hidden', 'true');
+                info.appendChild(dot);
+            }
+            const span = document.createElement('span');
+            span.textContent = value;
+            info.appendChild(span);
+        });
+
+        card.append(header, path, info);
+
+        const detailText = fileDetails(file);
+        if (detailText) {
+            const snippet = document.createElement('div');
+            snippet.className = 'card-detail-snippet';
+            const snippetText = document.createElement('span');
+            snippetText.className = 'card-detail-text';
+            snippetText.textContent = detailText;
+            snippet.appendChild(snippetText);
+            card.appendChild(snippet);
         }
-        const details = document.createElement('div');
-        details.className = 'file-details';
-        this.appendFileDetails(details, file);
-        card.append(status, path, info, details, this.createFileActions(file, false), this.createFileCheckbox(file));
-        if (file.duplicate_group_size > 1) path.appendChild(this.createDuplicateLabel(file));
+
+        const timeEl = document.createElement('div');
+        timeEl.className = 'card-meta-time';
+        let timeLabel = `Scanned ${this.formatDate(file.scan_date)}`;
+        if (file.last_integrity_check_date) {
+            timeLabel += ` | Checked ${this.formatDate(file.last_integrity_check_date)}`;
+        }
+        timeEl.textContent = timeLabel;
+        card.append(timeEl, this.createFileActions(file, false));
         return card;
     }
 
     renderRow(file) {
         const row = document.createElement('tr');
+        if (this.selectedFiles.has(file.id)) row.classList.add('is-selected');
         const verdict = fileStatus(file);
         const status = document.createElement('span');
         status.className = `badge badge-${verdict.cls}`;
         status.textContent = verdict.text;
-        const values = [this.createFileCheckbox(file), status, file.file_path, this.formatFileSize(file.file_size), file.file_type || 'N/A', file.scan_tool || 'N/A', fileDetails(file), this.formatDate(file.scan_date)];
+        const values = [this.createFileCheckbox(file), status, file.file_path, this.formatFileSize(file.file_size), file.file_type || 'N/A', file.scan_tool || 'N/A', fileDetails(file) || 'N/A', this.formatDate(file.scan_date)];
         values.forEach((value, index) => {
             const cell = document.createElement('td');
             if (value instanceof Element) cell.appendChild(value);
-            else { cell.textContent = value; if (index === 2 || index === 6) { cell.title = value; cell.className = index === 2 ? 'file-path-cell' : 'text-truncate'; } }
+            else {
+                cell.textContent = value;
+                if (index === 2) { cell.title = value; cell.className = 'file-path-cell'; }
+                else if (index === 3) { cell.className = 'num-cell'; }
+                else if (index === 4) { cell.className = 'mime-cell'; cell.title = value; }
+                else if (index === 6) { cell.title = value; cell.className = 'text-truncate'; }
+                else if (index === 7) { cell.className = 'date-cell'; }
+            }
             row.appendChild(cell);
         });
         if (file.duplicate_group_size > 1) row.children[2].appendChild(this.createDuplicateLabel(file));
@@ -1973,27 +2214,97 @@ class TableManager {
     }
 
     createFileActions(file, compact) {
-        const actions = document.createElement('div'); actions.className = 'action-buttons';
-        const id = Number(file.id); const make = (text, icon, handler, variant = 'btn-secondary') => {
-            const button = document.createElement('button'); button.className = `btn ${compact ? 'btn-sm ' : ''}${variant}`;
-            button.title = text; button.setAttribute('aria-label', text); button.innerHTML = `<i class="fas ${icon}"></i>`;
-            // Table rows wrap the label so narrow layouts can show icons only.
-            if (compact) { const label = document.createElement('span'); label.className = 'btn-text'; label.textContent = ` ${text}`; button.appendChild(label); }
-            else button.append(` ${text}`);
-            button.addEventListener('click', handler); return button;
+        const actions = document.createElement('div');
+        actions.className = 'action-buttons';
+        const id = Number(file.id);
+        const verdict = fileStatus(file);
+        const isAlreadyHealthy = verdict.cls === 'success';
+
+        const make = (text, icon, handler, variant = 'btn-secondary', extraClass = '') => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = `btn ${compact ? 'btn-sm ' : ''}${variant}${extraClass ? ' ' + extraClass : ''}`;
+            button.title = text;
+            button.setAttribute('aria-label', text);
+            button.innerHTML = `<i class="fas ${icon}" aria-hidden="true"></i>`;
+            // Table rows wrap the label so compact container tiers can hide it.
+            // Mobile cards keep plain text on View and icon-only secondary buttons.
+            if (compact) {
+                const label = document.createElement('span');
+                label.className = 'btn-text';
+                label.textContent = ` ${text}`;
+                button.appendChild(label);
+            } else if (extraClass.includes('card-action-primary')) {
+                button.append(` ${text}`);
+            }
+            button.addEventListener('click', handler);
+            return button;
         };
-        actions.appendChild(make('View', 'fa-eye', () => app.viewFile(id), 'btn-primary'));
-        const dropdown = document.createElement('div'); dropdown.className = 'action-dropdown';
-        const menu = document.createElement('ul'); menu.className = 'dropdown-menu'; menu.style.display = 'none';
-        const toggle = make('Actions', 'fa-tasks', (event) => app.toggleActionDropdown(event, menu.id));
+
+        actions.appendChild(make('View', 'fa-eye', () => app.viewFile(id), 'btn-primary', compact ? '' : 'card-action-primary'));
+
+        if (fileDetails(file)) {
+            actions.appendChild(make('Details', 'fa-file-alt', () => app.viewScanOutput(id), 'btn-secondary', compact ? 'btn-icon-compact' : 'card-action-icon'));
+        }
+        if (!isAlreadyHealthy) {
+            actions.appendChild(make('Mark Good', 'fa-check', () => app.markFileAsGood(id), 'btn-secondary', compact ? 'btn-icon-compact' : 'card-action-icon'));
+        }
+        actions.appendChild(make('Download', 'fa-download', () => app.downloadFile(id), 'btn-secondary', compact ? 'btn-icon-only' : 'card-action-icon'));
+
+        const dropdown = document.createElement('div');
+        dropdown.className = 'action-dropdown';
+        const menu = document.createElement('ul');
+        menu.className = 'dropdown-menu align-end';
+        menu.setAttribute('role', 'menu');
+        menu.style.display = 'none';
         menu.id = `file-action-menu-${id}-${compact ? 'table' : 'mobile'}`;
-        [['Rescan', 'fa-sync', () => app.rescanFile(id)], ['Cleanup', 'fa-search', () => app.orphanCheckFile(id)], ['Integrity Check', 'fa-shield-alt', () => app.changeCheckFile(id)]].forEach(([text, icon, handler]) => {
-            const item = document.createElement('li'); const action = document.createElement('a'); action.href = '#'; action.className = 'dropdown-item'; action.innerHTML = `<i class="fas ${icon}"></i>`; action.append(` ${text}`); action.addEventListener('click', (event) => { event.preventDefault(); handler(); }); item.appendChild(action); menu.appendChild(item);
+        const toggle = make('Actions', 'fa-ellipsis-h', (event) => app.toggleActionDropdown(event, menu.id), 'btn-secondary', compact ? 'btn-icon-only' : 'card-action-icon');
+        toggle.setAttribute('aria-haspopup', 'menu');
+        toggle.setAttribute('aria-expanded', 'false');
+
+        const menuItems = [
+            ['Rescan', 'fa-sync', () => app.rescanFile(id)],
+            ['Cleanup', 'fa-search', () => app.orphanCheckFile(id)],
+            ['Integrity Check', 'fa-shield-alt', () => app.changeCheckFile(id)]
+        ];
+        if (isAlreadyHealthy) {
+            menuItems.push(['Mark Good', 'fa-check', () => app.markFileAsGood(id)]);
+        }
+        menuItems.forEach(([text, icon, handler]) => {
+            const item = document.createElement('li');
+            item.setAttribute('role', 'none');
+            const action = document.createElement('a');
+            action.href = '#';
+            action.className = 'dropdown-item';
+            action.setAttribute('role', 'menuitem');
+            action.innerHTML = `<i class="fas ${icon}" aria-hidden="true"></i>`;
+            action.append(` ${text}`);
+            action.addEventListener('click', (event) => {
+                event.preventDefault();
+                app.closeAllDropdowns();
+                handler();
+            });
+            item.appendChild(action);
+            menu.appendChild(item);
         });
-        if (file.bitrot_suspected) { const item = document.createElement('li'); const action = document.createElement('a'); action.href = '#'; action.className = 'dropdown-item'; action.textContent = 'Accept Current State'; action.addEventListener('click', (event) => { event.preventDefault(); app.acceptBitrot(id); }); item.appendChild(action); menu.appendChild(item); }
-        dropdown.append(toggle, menu); actions.appendChild(dropdown);
-        if (fileDetails(file)) actions.appendChild(make('Details', 'fa-file-alt', () => app.viewScanOutput(id)));
-        actions.append(make('Download', 'fa-download', () => app.downloadFile(id)), make('Mark Good', 'fa-check', () => app.markFileAsGood(id)));
+        if (file.bitrot_suspected) {
+            const item = document.createElement('li');
+            item.setAttribute('role', 'none');
+            const action = document.createElement('a');
+            action.href = '#';
+            action.className = 'dropdown-item';
+            action.setAttribute('role', 'menuitem');
+            action.textContent = 'Accept Current State';
+            action.addEventListener('click', (event) => {
+                event.preventDefault();
+                app.closeAllDropdowns();
+                app.acceptBitrot(id);
+            });
+            item.appendChild(action);
+            menu.appendChild(item);
+        }
+        dropdown.append(toggle, menu);
+        actions.appendChild(dropdown);
         return actions;
     }
 
@@ -2001,93 +2312,81 @@ class TableManager {
         const paginationEl = document.querySelector('.pagination');
         if (!paginationEl) return;
 
-        // Handle "All" case where itemsPerPage is -1
         if (this.itemsPerPage === -1) {
             paginationEl.innerHTML = '';
             return;
         }
 
-        const totalPages = Math.ceil(data.total / this.itemsPerPage);
-        const currentPage = this.currentPage;
-        
+        const totalPages = Math.ceil((data.total || 0) / this.itemsPerPage);
+        if (totalPages === 0) {
+            paginationEl.innerHTML =
+                '<li class="page-item disabled"><a class="page-link" href="#" data-page="prev" aria-disabled="true" tabindex="-1">Previous</a></li>' +
+                '<li class="page-item disabled"><a class="page-link" href="#" data-page="next" aria-disabled="true" tabindex="-1">Next</a></li>';
+            return;
+        }
+
+        const currentPage = Math.min(Math.max(1, this.currentPage), totalPages);
         let html = '';
-        
-        // Previous button
-        html += `<li class="page-item ${currentPage === 1 ? 'disabled' : ''}">
-            <a class="page-link" href="#" data-page="prev">Previous</a>
+
+        const prevDisabled = currentPage <= 1;
+        html += `<li class="page-item ${prevDisabled ? 'disabled' : ''}">
+            <a class="page-link" href="#" data-page="prev"${prevDisabled ? ' aria-disabled="true" tabindex="-1"' : ''}>Previous</a>
         </li>`;
-        
-        // Smart pagination for mobile
+
         const isMobile = window.innerWidth <= 768;
-        
+
         if (isMobile && totalPages > 5) {
-            // Mobile: Show fewer pages to fit screen
-            const pages = new Set();
-            
-            // Always show first page
-            pages.add(1);
-            
-            // Show current page
-            pages.add(currentPage);
-            
-            // Always show last page
-            pages.add(totalPages);
-            
-            // Convert to sorted array
+            const pages = new Set([1, currentPage, totalPages]);
             const pageArray = Array.from(pages).sort((a, b) => a - b);
-            
+
             let lastPage = 0;
             for (const page of pageArray) {
-                // Add ellipsis if there's a gap
                 if (page - lastPage > 1) {
-                    html += `<li class="page-item disabled ellipsis"><span class="page-link">…</span></li>`;
+                    html += '<li class="page-item disabled ellipsis"><span class="page-link">...</span></li>';
                 }
-                
                 html += `<li class="page-item ${page === currentPage ? 'active' : ''}">
-                    <a class="page-link" href="#" data-page="${page}">${page}</a>
+                    <a class="page-link" href="#" data-page="${page}"${page === currentPage ? ' aria-current="page"' : ''}>${page}</a>
                 </li>`;
-                
                 lastPage = page;
             }
         } else {
-            // Desktop or few pages: show normal range
             const pageRange = isMobile ? 1 : 2;
             const startPage = Math.max(1, currentPage - pageRange);
             const endPage = Math.min(totalPages, currentPage + pageRange);
-            
+
             if (startPage > 1) {
-                html += `<li class="page-item"><a class="page-link" href="#" data-page="1">1</a></li>`;
+                html += '<li class="page-item"><a class="page-link" href="#" data-page="1">1</a></li>';
                 if (startPage > 2) {
-                    html += `<li class="page-item disabled ellipsis"><span class="page-link">…</span></li>`;
+                    html += '<li class="page-item disabled ellipsis"><span class="page-link">...</span></li>';
                 }
             }
-            
+
             for (let i = startPage; i <= endPage; i++) {
                 html += `<li class="page-item ${i === currentPage ? 'active' : ''}">
-                    <a class="page-link" href="#" data-page="${i}">${i}</a>
+                    <a class="page-link" href="#" data-page="${i}"${i === currentPage ? ' aria-current="page"' : ''}>${i}</a>
                 </li>`;
             }
-            
+
             if (endPage < totalPages) {
                 if (endPage < totalPages - 1) {
-                    html += `<li class="page-item disabled ellipsis"><span class="page-link">…</span></li>`;
+                    html += '<li class="page-item disabled ellipsis"><span class="page-link">...</span></li>';
                 }
                 html += `<li class="page-item"><a class="page-link" href="#" data-page="${totalPages}">${totalPages.toLocaleString()}</a></li>`;
             }
         }
-        
-        // Next button
-        html += `<li class="page-item ${currentPage === totalPages ? 'disabled' : ''}">
-            <a class="page-link" href="#" data-page="next">Next</a>
+
+        const nextDisabled = currentPage >= totalPages;
+        html += `<li class="page-item ${nextDisabled ? 'disabled' : ''}">
+            <a class="page-link" href="#" data-page="next"${nextDisabled ? ' aria-disabled="true" tabindex="-1"' : ''}>Next</a>
         </li>`;
-        
+
         paginationEl.innerHTML = html;
-        
-        // Re-bind pagination events
+
         paginationEl.querySelectorAll('[data-page]').forEach(link => {
             link.addEventListener('click', (e) => {
                 e.preventDefault();
-                const page = e.target.dataset.page;
+                if (link.getAttribute('aria-disabled') === 'true') return;
+                const page = e.currentTarget.dataset.page;
                 if (page === 'prev' && this.currentPage > 1) {
                     this.currentPage--;
                     this.loadData();
@@ -2136,15 +2435,18 @@ class TableManager {
                     } else {
                         this.selectedFiles.delete(id);
                     }
+                    const item = cb.closest('tr, .result-card');
+                    if (item) item.classList.toggle('is-selected', shouldCheck);
                 }
             }
         } else {
-            // Normal checkbox click (no shift key)
             if (checkbox.checked) {
                 this.selectedFiles.add(fileId);
             } else {
                 this.selectedFiles.delete(fileId);
             }
+            const item = checkbox.closest('tr, .result-card');
+            if (item) item.classList.toggle('is-selected', checkbox.checked);
         }
 
         // Update last clicked checkbox
@@ -2259,16 +2561,28 @@ class LogViewer {
             });
         }
 
-        // Event delegation for traceback expand/collapse (avoids per-row listeners)
+        // Event delegation for traceback expand/collapse (click + keyboard)
         const tbody = document.getElementById('logs-tbody');
         if (tbody) {
-            tbody.addEventListener('click', (e) => {
-                const row = e.target.closest('.log-row-expandable');
-                if (!row) return;
+            const toggleTraceback = (row) => {
                 const tbRow = row.nextElementSibling;
                 if (tbRow && tbRow.classList.contains('log-traceback-row')) {
-                    tbRow.style.display = tbRow.style.display === 'none' ? 'table-row' : 'none';
+                    const opening = tbRow.style.display === 'none';
+                    tbRow.style.display = opening ? 'table-row' : 'none';
+                    row.classList.toggle('is-expanded', opening);
+                    row.setAttribute('aria-expanded', String(opening));
                 }
+            };
+            tbody.addEventListener('click', (e) => {
+                const row = e.target.closest('.log-row-expandable');
+                if (row) toggleTraceback(row);
+            });
+            tbody.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                const row = e.target.closest('.log-row-expandable');
+                if (!row) return;
+                e.preventDefault();
+                toggleTraceback(row);
             });
         }
 
@@ -2378,9 +2692,9 @@ class LogViewer {
                 const countEl = document.getElementById('logs-count');
                 if (countEl) countEl.textContent = `Showing ${this.logs.length} entries`;
 
-                // Auto-scroll to top if auto-refresh is on
+                // Preserve scroll position when user is reading older entries
                 const container = document.getElementById('logs-table-container');
-                if (container) container.scrollTop = 0;
+                if (container && container.scrollTop <= 40) container.scrollTop = 0;
             }
         } catch (e) {
             // Silently fail
@@ -2466,6 +2780,11 @@ class LogViewer {
 
         const row = document.createElement('tr');
         row.className = `log-row ${levelClass} ${log.traceback ? 'log-row-expandable' : ''}`;
+        if (log.traceback) {
+            row.tabIndex = 0;
+            row.setAttribute('role', 'button');
+            row.setAttribute('aria-expanded', 'false');
+        }
 
         const tdTime = document.createElement('td');
         tdTime.className = 'log-time';
@@ -2534,9 +2853,9 @@ class PixelProbeApp {
         this.stats = new StatsDashboard(this.api);
         this.progress = new ProgressManager(this.api, this);
         this.table = new TableManager(this.api);
-        this.trendsChart = null;
-        this.histogramChart = null;
         this.logViewer = new LogViewer(this.api);
+        this._openModals = [];
+        this._modalMeta = new WeakMap();
     }
 
     escapeHtml(text) {
@@ -2786,13 +3105,21 @@ class PixelProbeApp {
             downloadWrap.className = 'media-viewer-footer';
             modalContent.appendChild(downloadWrap);
         }
+        const metaSpan = document.createElement('span');
+        metaSpan.className = 'media-viewer-meta';
+        const metaParts = [];
+        if (Number.isFinite(file.file_size) && this.table && typeof this.table.formatFileSize === 'function') {
+            metaParts.push(this.table.formatFileSize(file.file_size));
+        }
+        if (file.file_type) metaParts.push(file.file_type);
+        metaSpan.textContent = metaParts.join(' | ');
         const download = document.createElement('a');
         download.href = `/api/download/${encodeURIComponent(file.id)}`;
-        download.className = 'btn btn-primary';
+        download.className = 'btn btn-primary btn-sm';
         download.download = '';
         download.textContent = 'Download';
-        downloadWrap.replaceChildren(download);
-        modal.style.display = 'block';
+        downloadWrap.replaceChildren(metaSpan, download);
+        this.openModal(modal);
         const closeBtn = modal.querySelector('.modal-close');
         if (closeBtn) closeBtn.onclick = () => this.closeModal('media-viewer-modal');
         modal.onclick = (event) => {
@@ -2868,15 +3195,16 @@ class PixelProbeApp {
             video.appendChild(document.createTextNode('Your browser does not support the video tag.'));
             const error = document.createElement('div');
             error.id = `video-error-${file.id}`;
-            error.style.cssText = 'display: none; padding: 20px; text-align: center; color: #ff6b6b;';
+            error.className = 'media-preview-error';
+            error.style.display = 'none';
             const errorText = document.createElement('p');
-            errorText.textContent = 'Unable to load video. ';
+            errorText.textContent = 'Unable to load video inline.';
             const direct = document.createElement('a');
             direct.href = previewUrl;
             direct.target = '_blank';
+            direct.rel = 'noopener noreferrer';
             direct.textContent = 'Try opening directly';
-            errorText.appendChild(direct);
-            error.appendChild(errorText);
+            error.append(errorText, direct);
             wrapper.append(video, error);
             modalBody.replaceChildren(wrapper);
         } else if (previewType.startsWith('audio/')) {
@@ -3009,13 +3337,17 @@ class PixelProbeApp {
     }
 
     async acceptBitrot(fileId) {
-        if (!confirm("Accept this file's current content as the new baseline? The bitrot flag will be cleared (the detection record is kept).")) {
-            return;
-        }
+        const confirmed = await this.showConfirmModal(
+            'Accept Current State',
+            "Accept this file's current content as the new baseline? The bitrot flag will be cleared while keeping the detection record.",
+            { confirmText: 'Accept Baseline' }
+        );
+        if (!confirmed) return;
         try {
             await this.api.acceptBitrot([fileId]);
             this.showNotification('Current state accepted as new baseline', 'success');
             await this.table.loadData();
+            await this.stats.updateStats();
         } catch (error) {
             this.showNotification('Failed to accept current state', 'error');
         }
@@ -3057,80 +3389,100 @@ class PixelProbeApp {
             return;
         }
 
+        const btn = document.getElementById('mark-good-btn');
+        if (btn) btn.disabled = true;
         try {
+            const count = this.table.selectedFiles.size;
             await this.api.markAsGood(Array.from(this.table.selectedFiles));
-            this.showNotification(`${this.table.selectedFiles.size} files marked as good`, 'success');
+            this.showNotification(`${count} files marked as good`, 'success');
             this.table.selectedFiles.clear();
+            const selectAll = document.querySelector('#select-all');
+            if (selectAll) selectAll.checked = false;
+            this.table.updateSelectionUI();
             await this.table.loadData();
+            await this.stats.updateStats();
         } catch (error) {
             this.showNotification('Failed to mark files as good', 'error');
+            this.table.updateSelectionUI();
         }
     }
 
     showNotification(message, type = 'info') {
-        // Create notification element
         const notification = document.createElement('div');
         notification.className = `notification notification-${type}`;
+        notification.setAttribute('role', type === 'error' ? 'alert' : 'status');
         notification.textContent = message;
-
-        // Add to page
         document.body.appendChild(notification);
 
-        // Show with animation
         setTimeout(() => notification.classList.add('show'), 10);
-
-        // Remove after 3 seconds
         setTimeout(() => {
             notification.classList.remove('show');
             setTimeout(() => notification.remove(), 300);
         }, 3000);
     }
 
-    showConfirmModal(title, message) {
+    showConfirmModal(title, message, options = {}) {
         return new Promise((resolve) => {
             const modal = document.getElementById('confirm-modal');
             const titleEl = document.getElementById('confirm-title');
             const messageEl = document.getElementById('confirm-message');
+            const okBtn = document.getElementById('confirm-ok-btn');
 
             if (!modal || !titleEl || !messageEl) {
                 resolve(false);
                 return;
             }
 
-            // Set content
+            if (this._confirmResolve) {
+                const prev = this._confirmResolve;
+                this._confirmResolve = null;
+                prev(false);
+            }
+
             titleEl.textContent = title;
             messageEl.textContent = message;
+            if (okBtn) {
+                okBtn.textContent = options.confirmText || 'Confirm';
+                okBtn.classList.toggle('btn-danger', Boolean(options.danger));
+                okBtn.classList.toggle('btn-primary', !options.danger);
+            }
 
-            // Store the resolve function for later use
             this._confirmResolve = resolve;
 
-            // Setup close button handler
             const closeBtn = modal.querySelector('.modal-close');
             if (closeBtn) {
                 closeBtn.onclick = () => this.hideConfirmModal(false);
             }
+            modal.onclick = (e) => {
+                if (e.target === modal) this.hideConfirmModal(false);
+            };
 
-            // Show modal using same pattern as other modals
-            modal.style.display = 'block';
+            this.openModal(modal, {
+                nested: true,
+                onClose: () => {
+                    if (this._confirmResolve) {
+                        const pending = this._confirmResolve;
+                        this._confirmResolve = null;
+                        pending(false);
+                    }
+                }
+            });
         });
     }
 
     hideConfirmModal(confirmed) {
-        const modal = document.getElementById('confirm-modal');
-        if (modal) {
-            modal.style.display = 'none';
-        }
-
-        // Resolve the promise with the user's choice
-        if (this._confirmResolve) {
-            this._confirmResolve(confirmed);
-            this._confirmResolve = null;
+        const resolver = this._confirmResolve;
+        this._confirmResolve = null;
+        this.closeModal('confirm-modal');
+        if (resolver) {
+            resolver(Boolean(confirmed));
         }
     }
 
     async showSystemStats() {
         try {
             const info = await this.api.getSystemInfo();
+            if (!info) throw new Error('System info unavailable');
             this.showSystemStatsModal(info);
         } catch (error) {
             this.showNotification('Failed to load system info', 'error');
@@ -3139,326 +3491,95 @@ class PixelProbeApp {
 
     async showTrends() {
         try {
-            const days = 30;
-            const [trendsData, histogramData] = await Promise.all([
-                this.api.getTrends(days),
-                this.api.getDurationHistogram(days, 10)
-            ]);
-            this.showTrendsModal(trendsData, histogramData);
+            const trendsData = await this.api.getTrends(30);
+            if (!trendsData || !trendsData.trends) throw new Error('Trends unavailable');
+            this.showTrendsModal(trendsData);
         } catch (error) {
             this.showNotification('Failed to load trends data', 'error');
         }
     }
 
-    showTrendsModal(trendsData, histogramData) {
-        const modal = document.querySelector('#trends-modal');
-        if (!modal) return;
-
-        const modalBody = modal.querySelector('.modal-body');
-        if (!modalBody) return;
-
-        // Create HTML structure for charts
-        let html = '<div class="trends-dashboard">';
-
-        // Summary stats at the top
-        html += '<div class="trends-summary" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 2rem;">';
-
-        if (trendsData.summary) {
-            html += `
-                <div class="stat-card" style="padding: 1rem; background: var(--card-bg, #f8f9fa); border-radius: 4px;">
-                    <div style="font-size: 0.875rem; color: var(--text-muted, #6c757d); margin-bottom: 0.5rem;">Total Scans</div>
-                    <div style="font-size: 1.5rem; font-weight: bold;">${trendsData.summary.total_scans || 0}</div>
-                </div>
-                <div class="stat-card" style="padding: 1rem; background: var(--card-bg, #f8f9fa); border-radius: 4px;">
-                    <div style="font-size: 0.875rem; color: var(--text-muted, #6c757d); margin-bottom: 0.5rem;">Files Scanned</div>
-                    <div style="font-size: 1.5rem; font-weight: bold;">${(trendsData.summary.total_files_scanned || 0).toLocaleString()}</div>
-                </div>
-                <div class="stat-card" style="padding: 1rem; background: var(--card-bg, #f8f9fa); border-radius: 4px;">
-                    <div style="font-size: 0.875rem; color: var(--text-muted, #6c757d); margin-bottom: 0.5rem;">Corrupted Files</div>
-                    <div style="font-size: 1.5rem; font-weight: bold; color: ${(trendsData.summary.total_corrupted || 0) > 0 ? '#dc3545' : '#28a745'};">${trendsData.summary.total_corrupted || 0}</div>
-                </div>
-                <div class="stat-card" style="padding: 1rem; background: var(--card-bg, #f8f9fa); border-radius: 4px;">
-                    <div style="font-size: 0.875rem; color: var(--text-muted, #6c757d); margin-bottom: 0.5rem;">Avg Duration</div>
-                    <div style="font-size: 1.5rem; font-weight: bold;">${trendsData.summary.avg_duration ? trendsData.summary.avg_duration.toFixed(1) + 's' : 'N/A'}</div>
-                </div>
-            `;
-        }
-
-        html += '</div>';
-
-        // Scan trends chart
-        html += '<div class="chart-container" style="margin-bottom: 2rem;">';
-        html += '<h4 style="margin-bottom: 1rem;">Scan Activity (Last 30 Days)</h4>';
-        html += '<canvas id="trends-chart" style="max-height: 300px;"></canvas>';
-        html += '</div>';
-
-        // Duration histogram chart
-        html += '<div class="chart-container" style="margin-bottom: 2rem;">';
-        html += '<h4 style="margin-bottom: 1rem;">Scan Duration Distribution</h4>';
-        html += '<canvas id="histogram-chart" style="max-height: 300px;"></canvas>';
-        html += '</div>';
-
-        // Per scan-type breakdown
-        if (histogramData.by_scan_type && Object.keys(histogramData.by_scan_type).length > 0) {
-            html += '<div class="scan-type-breakdown">';
-            html += '<h4 style="margin-bottom: 1rem;">Duration by Scan Type</h4>';
-            html += '<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1rem;">';
-
-            for (const [scanType, stats] of Object.entries(histogramData.by_scan_type)) {
-                html += `
-                    <div class="stat-card" style="padding: 1rem; background: var(--card-bg, #f8f9fa); border-radius: 4px;">
-                        <div style="font-size: 0.875rem; font-weight: bold; margin-bottom: 0.5rem;">${escapeHtml(String(scanType).replace('_', ' ').toUpperCase())}</div>
-                        <div style="font-size: 0.75rem; color: var(--text-muted, #6c757d);">
-                            Count: ${stats.count || 0}<br>
-                            Avg: ${stats.avg ? stats.avg.toFixed(1) + 's' : 'N/A'}<br>
-                            Min: ${stats.min ? stats.min.toFixed(1) + 's' : 'N/A'} | Max: ${stats.max ? stats.max.toFixed(1) + 's' : 'N/A'}
-                        </div>
-                    </div>
-                `;
-            }
-
-            html += '</div></div>';
-        }
-
-        html += '</div>';
-
-        modalBody.innerHTML = html;
-        this.openModal('trends-modal');
-
-        // Render charts after modal is opened
-        this.renderTrendsCharts(trendsData, histogramData);
-    }
-
-    renderTrendsCharts(trendsData, histogramData) {
-        // Destroy existing chart instances if they exist
-        if (this.trendsChart) {
-            this.trendsChart.destroy();
-        }
-        if (this.histogramChart) {
-            this.histogramChart.destroy();
-        }
-
-        // Render scan trends line chart
-        const trendsCanvas = document.getElementById('trends-chart');
-        if (trendsCanvas && trendsData.daily_trends) {
-            const ctx = trendsCanvas.getContext('2d');
-            const dates = trendsData.daily_trends.map(d => d.date);
-            const scanCounts = trendsData.daily_trends.map(d => d.scan_count || 0);
-            const corruptedCounts = trendsData.daily_trends.map(d => d.corrupted_count || 0);
-
-            this.trendsChart = new Chart(ctx, {
-                type: 'line',
-                data: {
-                    labels: dates,
-                    datasets: [
-                        {
-                            label: 'Scans',
-                            data: scanCounts,
-                            borderColor: '#007bff',
-                            backgroundColor: 'rgba(0, 123, 255, 0.1)',
-                            tension: 0.4,
-                            fill: true
-                        },
-                        {
-                            label: 'Corrupted Files',
-                            data: corruptedCounts,
-                            borderColor: '#dc3545',
-                            backgroundColor: 'rgba(220, 53, 69, 0.1)',
-                            tension: 0.4,
-                            fill: true
-                        }
-                    ]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            position: 'top',
-                        }
-                    },
-                    scales: {
-                        y: {
-                            beginAtZero: true,
-                            ticks: {
-                                precision: 0
-                            }
-                        }
-                    }
-                }
-            });
-        }
-
-        // Render duration histogram bar chart
-        const histogramCanvas = document.getElementById('histogram-chart');
-        if (histogramCanvas && histogramData.histogram) {
-            const ctx = histogramCanvas.getContext('2d');
-            const labels = histogramData.histogram.map(bucket =>
-                `${bucket.min_duration.toFixed(0)}-${bucket.max_duration.toFixed(0)}s`
-            );
-            const counts = histogramData.histogram.map(bucket => bucket.count || 0);
-
-            this.histogramChart = new Chart(ctx, {
-                type: 'bar',
-                data: {
-                    labels: labels,
-                    datasets: [{
-                        label: 'Number of Scans',
-                        data: counts,
-                        backgroundColor: '#28a745',
-                        borderColor: '#1e7e34',
-                        borderWidth: 1
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            display: false
-                        }
-                    },
-                    scales: {
-                        y: {
-                            beginAtZero: true,
-                            ticks: {
-                                precision: 0
-                            }
-                        }
-                    }
-                }
-            });
-        }
-    }
-
     showSystemStatsModal(info) {
         const modal = document.querySelector('#system-stats-modal');
-        if (!modal) return;
+        if (!modal || !info) return;
 
         const modalBody = modal.querySelector('.modal-body');
         if (!modalBody) return;
 
-        // Format the system info with columns layout
-        let html = '<div class="system-stats-content">';
-        html += '<div class="stats-columns">';
+        const esc = (value) => escapeHtml(String(value == null ? 'N/A' : value));
+        const kv = (label, value, valueClass = '') =>
+            `<div class="kv-row"><span class="kv-k">${esc(label)}</span><span class="kv-v${valueClass ? ' ' + valueClass : ''}">${esc(value)}</span></div>`;
 
-        // Column 1
+        let html = '<div class="system-stats-content"><div class="stats-columns">';
+
         html += '<div class="stats-column">';
-
-        // Database Stats
         if (info.database) {
-            html += '<h4>Database Statistics</h4>';
-            html += '<div class="stats-section">';
-            html += `<p>Total Files: ${info.database.total_files?.toLocaleString() || 0}</p>`;
-            // Healthy files already includes marked as good
-            html += `<p>Healthy Files: ${info.database.healthy_files?.toLocaleString() || 0}</p>`;
-            html += `<p>Corrupted Files: ${info.database.corrupted_files?.toLocaleString() || 0}</p>`;
-            html += `<p>Warning Files: ${info.database.warning_files?.toLocaleString() || 0}</p>`;
-            html += `<p>Error Files: ${info.database.error_files?.toLocaleString() || 0}</p>`;
+            html += '<h4>Database Statistics</h4><div class="stats-section">';
+            html += kv('Total Files', (info.database.total_files || 0).toLocaleString());
+            html += kv('Healthy Files', (info.database.healthy_files || 0).toLocaleString(), 'text-success');
+            html += kv('Corrupted Files', (info.database.corrupted_files || 0).toLocaleString(), (info.database.corrupted_files || 0) > 0 ? 'text-danger' : '');
+            html += kv('Warning Files', (info.database.warning_files || 0).toLocaleString(), (info.database.warning_files || 0) > 0 ? 'text-warning' : '');
+            html += kv('Error Files', (info.database.error_files || 0).toLocaleString(), (info.database.error_files || 0) > 0 ? 'text-danger' : '');
             html += '</div>';
         }
-
-        // Scan Performance Stats
         if (info.database && info.database.performance) {
             const perf = info.database.performance;
-            html += '<h4>Scan Performance</h4>';
-            html += '<div class="stats-section">';
-            html += `<p>Total Scans: ${perf.total_scans?.toLocaleString() || 0}</p>`;
-            html += `<p>Days Since Last Scan: ${perf.avg_days_since_scan ? parseFloat(perf.avg_days_since_scan).toFixed(1) : 0} days</p>`;
-            if (perf.newest_scan) {
-                html += `<p>Last Scan: ${new Date(perf.newest_scan).toLocaleString()}</p>`;
-            }
-            if (perf.oldest_scan) {
-                html += `<p>First Scan: ${new Date(perf.oldest_scan).toLocaleString()}</p>`;
-            }
+            html += '<h4>Scan Performance</h4><div class="stats-section">';
+            html += kv('Total Scans', (perf.total_scans || 0).toLocaleString());
+            html += kv('Days Since Last Scan', `${perf.avg_days_since_scan ? parseFloat(perf.avg_days_since_scan).toFixed(1) : 0} days`);
+            if (perf.newest_scan) html += kv('Last Scan', new Date(perf.newest_scan).toLocaleString());
+            if (perf.oldest_scan) html += kv('First Scan', new Date(perf.oldest_scan).toLocaleString());
             html += '</div>';
         }
+        html += '</div>';
 
-        html += '</div>'; // End Column 1
-
-        // Column 2
         html += '<div class="stats-column">';
-
-        // System Information
-        if (info.version || info.timezone || info.features) {
-            html += '<h4>System Information</h4>';
-            html += '<div class="stats-section">';
-            if (info.version) {
-                html += `<p>Version: ${info.version}</p>`;
-            }
-            if (info.timezone) {
-                html += `<p>Timezone: ${info.timezone}</p>`;
-            }
-            if (info.current_time) {
-                html += `<p>Current Time: ${new Date(info.current_time).toLocaleString()}</p>`;
-            }
+        if (info.version || info.timezone || info.current_time) {
+            html += '<h4>System Information</h4><div class="stats-section">';
+            if (info.version) html += kv('Version', info.version);
+            if (info.timezone) html += kv('Timezone', info.timezone);
+            if (info.current_time) html += kv('Current Time', new Date(info.current_time).toLocaleString());
             html += '</div>';
         }
-
-        // File System Statistics
         if (info.filesystem || info.database) {
-            html += '<h4>File System Statistics</h4>';
-            html += '<div class="stats-section">';
             const totalFiles = info.filesystem?.total_files || info.database?.total_files || 0;
             const completedFiles = info.database?.completed_files || 0;
             const percentageTracked = totalFiles > 0 ? (100).toFixed(1) : (0).toFixed(1);
             const percentageChecked = totalFiles > 0 ? ((completedFiles / totalFiles) * 100).toFixed(1) : (0).toFixed(1);
-
-            html += `<p>Total Files Found: ${totalFiles.toLocaleString()}</p>`;
-            html += `<p>Paths Monitored: ${info.filesystem?.paths_monitored || 0}</p>`;
-            html += `<p>Percentage Tracked: ${percentageTracked}%</p>`;
-            html += `<p>Percentage Checked: ${percentageChecked}%</p>`;
+            html += '<h4>File System Statistics</h4><div class="stats-section">';
+            html += kv('Total Files Found', totalFiles.toLocaleString());
+            html += kv('Paths Monitored', (info.filesystem?.paths_monitored || 0).toLocaleString());
+            html += kv('Percentage Tracked', `${percentageTracked}%`);
+            html += kv('Percentage Checked', `${percentageChecked}%`);
             html += '</div>';
         }
-
-        // Features
         if (info.features) {
-            html += '<h4>Features</h4>';
-            html += '<div class="stats-section">';
+            html += '<h4>Features</h4><div class="stats-section">';
             Object.entries(info.features).forEach(([key, value]) => {
                 const featureName = key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
-                html += `<p>${featureName}: ${value ? 'Enabled' : 'Disabled'}</p>`;
+                const badgeClass = value ? 'badge-success' : 'badge-neutral';
+                html += `<div class="kv-row"><span class="kv-k">${esc(featureName)}</span><span class="badge ${badgeClass}">${value ? 'Enabled' : 'Disabled'}</span></div>`;
             });
             html += '</div>';
         }
-
-        html += '</div>'; // End Column 2
-
-        // Column 3 - Monitored Paths (if they exist)
-        if (info.monitored_paths && info.monitored_paths.length > 0) {
-            html += '<div class="stats-column">';
-            html += '<h4>Monitored Paths</h4>';
-            html += '<div class="stats-section">';
-            info.monitored_paths.forEach(path => {
-                html += `<p>${path.path}: ${path.file_count?.toLocaleString() || 0} files`;
-                if (!path.exists) html += ' (not accessible)';
-                html += '</p>';
-            });
-            html += '</div>';
-            html += '</div>'; // End Column 3
-        }
-
-        html += '</div>'; // End stats-columns
         html += '</div>';
 
-        modalBody.innerHTML = html;
-        modal.style.display = 'block';
-
-        // Setup period tab switchers
-        this.setupTrendTabs();
-
-        // Setup close handlers
-        const closeBtn = modal.querySelector('.modal-close');
-        if (closeBtn) {
-            closeBtn.onclick = () => modal.style.display = 'none';
+        if (info.monitored_paths && info.monitored_paths.length > 0) {
+            html += '<div class="stats-column"><h4>Monitored Paths</h4><div class="stats-section">';
+            info.monitored_paths.forEach(pathItem => {
+                const count = (pathItem.file_count || 0).toLocaleString();
+                const statusHtml = pathItem.exists === false
+                    ? '<span class="badge badge-danger">Offline</span>'
+                    : `<span class="kv-v">${esc(count)}</span>`;
+                html += `<div class="kv-row"><span class="kv-k">${esc(pathItem.path)}</span>${statusHtml}</div>`;
+            });
+            html += '</div></div>';
         }
 
-        // Close on outside click
-        modal.onclick = (e) => {
-            if (e.target === modal) {
-                modal.style.display = 'none';
-            }
-        };
+        html += '</div></div>';
+
+        modalBody.innerHTML = html;
+        this.openModal(modal);
     }
 
     formatStorage(gb) {
@@ -3471,117 +3592,92 @@ class PixelProbeApp {
     }
 
     renderTrendsSection(trends) {
+        const esc = (v) => escapeHtml(String(v == null ? '' : v));
+        const kv = (label, value) => `<div class="kv-row"><span class="kv-k">${esc(label)}</span><span class="kv-v">${esc(value)}</span></div>`;
         let html = '<div class="trends-section">';
-        html += '<h3>Trend Analytics</h3>';
 
-        // Period selector tabs
-        html += '<div class="period-tabs">';
-        html += '<button class="period-tab active" data-period="30d">30 Days</button>';
-        html += '<button class="period-tab" data-period="60d">60 Days</button>';
-        html += '<button class="period-tab" data-period="90d">90 Days</button>';
-        html += '<button class="period-tab" data-period="1y">1 Year</button>';
+        html += '<div class="period-tabs" role="tablist" aria-label="Trend time window">';
+        const tabLabels = [['30d', '30 Days'], ['60d', '60 Days'], ['90d', '90 Days'], ['1y', '1 Year']];
+        tabLabels.forEach(([period, label], idx) => {
+            html += `<button type="button" class="period-tab${idx === 0 ? ' active' : ''}" role="tab" aria-selected="${idx === 0 ? 'true' : 'false'}" data-period="${period}">${label}</button>`;
+        });
         html += '</div>';
 
-        // Trend content for each period
         ['30d', '60d', '90d', '1y'].forEach((period, index) => {
             const periodData = trends.trends[period];
             if (!periodData) return;
 
             const isActive = index === 0 ? 'active' : '';
-            html += `<div class="trend-content ${isActive}" data-period="${period}">`;
+            html += `<div class="trend-content ${isActive}" role="tabpanel" data-period="${period}">`;
             html += '<div class="trends-container">';
 
-            // Column 1: Corruption Trends, Scanning Performance, Overall Summary
             html += '<div class="trend-column column-1">';
-
-            // Corruption Trends
-            html += '<h4>Corruption Trends</h4>';
-            html += '<div class="stats-section">';
-            html += `<p>Corruption Rate: ${Number(periodData.corruption.corruption_rate).toFixed(2)}%</p>`;
-            html += `<p>Total Scanned: ${Number(periodData.corruption.total_scanned).toLocaleString()}</p>`;
-            html += `<p>Corrupted Files: ${Number(periodData.corruption.corrupted).toLocaleString()}</p>`;
-            html += `<p>Files with Warnings: ${Number(periodData.corruption.warnings).toLocaleString()}</p>`;
+            html += '<h4>Corruption Trends</h4><div class="stats-section">';
+            html += kv('Corruption Rate', `${Number(periodData.corruption.corruption_rate).toFixed(2)}%`);
+            html += kv('Total Scanned', Number(periodData.corruption.total_scanned).toLocaleString());
+            html += kv('Corrupted Files', Number(periodData.corruption.corrupted).toLocaleString());
+            html += kv('Files with Warnings', Number(periodData.corruption.warnings).toLocaleString());
             if (periodData.corruption.top_corrupted_types && periodData.corruption.top_corrupted_types.length > 0) {
-                html += '<p><strong>Top Corrupted Types:</strong></p>';
-                html += '<ul style="margin-left: 20px;">';
+                html += '<p class="mt-1"><strong>Top Corrupted Types</strong></p><ul>';
                 periodData.corruption.top_corrupted_types.slice(0, 5).forEach(item => {
-                    html += `<li>${item.type}: ${item.count} files</li>`;
+                    html += `<li>${esc(item.type)}: ${Number(item.count).toLocaleString()} files</li>`;
                 });
                 html += '</ul>';
             }
             html += '</div>';
 
-            // Scanning Performance (in same column)
-            html += '<h4 style="margin-top: 2rem;">Scanning Performance</h4>';
-            html += '<div class="stats-section">';
-            html += `<p>File Types Scanned: ${periodData.scanning.unique_file_types}</p>`;
-            html += `<p>Avg Scan Duration: ${Number(periodData.scanning.avg_scan_duration).toFixed(2)}s</p>`;
-            html += `<p>Files per Day: ${Number(periodData.scanning.files_per_day).toFixed(1)}</p>`;
+            html += '<h4>Scanning Performance</h4><div class="stats-section">';
+            html += kv('File Types Scanned', periodData.scanning.unique_file_types);
+            html += kv('Avg Scan Duration', `${Number(periodData.scanning.avg_scan_duration).toFixed(2)}s`);
+            html += kv('Files per Day', Number(periodData.scanning.files_per_day).toFixed(1));
             html += '</div>';
 
-            // Overall Summary (appears in all period tabs)
             if (trends.summary) {
-                html += '<h4 style="margin-top: 2rem;">Overall Summary</h4>';
-                html += '<div class="stats-section">';
-                html += `<p><strong>Total Storage:</strong> ${this.formatStorage(trends.summary.total_storage_gb)}</p>`;
-                html += `<p><strong>Total Files:</strong> ${Number(trends.summary.total_files).toLocaleString()}</p>`;
-                html += `<p><strong>Collection Age:</strong> ${trends.summary.collection_age_days} days</p>`;
-                html += `<p><strong>Average Growth:</strong> ${this.formatStorage(trends.summary.avg_gb_per_day)}/day</p>`;
+                html += '<h4>Overall Summary</h4><div class="stats-section">';
+                html += kv('Total Storage', this.formatStorage(trends.summary.total_storage_gb));
+                html += kv('Total Files', Number(trends.summary.total_files).toLocaleString());
+                html += kv('Collection Age', `${trends.summary.collection_age_days} days`);
+                html += kv('Average Growth', `${this.formatStorage(trends.summary.avg_gb_per_day)}/day`);
                 html += '</div>';
             }
+            html += '</div>';
 
-            html += '</div>'; // End Column 1
-
-            // Storage Trends Column
             html += '<div class="trend-column storage-trends">';
-            html += '<h4>Storage Trends</h4>';
-            html += '<div class="stats-section">';
-            html += `<p><strong>Total Storage:</strong> ${this.formatStorage(periodData.storage.total_gb)}</p>`;
-            html += `<p><strong>Growth Rate:</strong> ${this.formatStorage(periodData.storage.gb_per_day)}/day</p>`;
-            html += '<p><strong>Projections:</strong></p>';
-            html += `<p class="ml-20">Next 30 days: ${this.formatStorage(periodData.storage.projections.next_30d_gb)}</p>`;
-            html += `<p class="ml-20">Next 1 year: ${this.formatStorage(periodData.storage.projections.next_1y_gb)}</p>`;
+            html += '<h4>Storage Trends</h4><div class="stats-section">';
+            html += kv('Total Storage', this.formatStorage(periodData.storage.total_gb));
+            html += kv('Growth Rate', `${this.formatStorage(periodData.storage.gb_per_day)}/day`);
+            html += kv('Next 30 Days', this.formatStorage(periodData.storage.projections.next_30d_gb));
+            html += kv('Next 1 Year', this.formatStorage(periodData.storage.projections.next_1y_gb));
 
-            // Files by Type section with bar chart
             if (periodData.storage.by_file_type && periodData.storage.by_file_type.length > 0) {
                 html += '<div class="file-types-section">';
-                html += '<h4 style="margin-top: 20px;">Files by Type (All Types)</h4>';
-
-                // Calculate dynamic height based on number of file types (25px per bar)
+                html += '<h4>Files by Type (All Types)</h4>';
                 const chartHeight = Math.max(300, periodData.storage.by_file_type.length * 25);
-
-                // Bar chart container with dynamic height
-                html += `<div class="chart-container" style="position: relative; height: ${chartHeight}px; width: 100%; margin: 15px 0;">`;
+                html += `<div class="chart-container" style="height: ${chartHeight}px;">`;
                 html += `<canvas id="fileTypeChart-${period}"></canvas>`;
                 html += '</div>';
 
-                // Summary stats
                 html += '<div class="file-types-summary">';
                 html += `<p><strong>Total Types:</strong> ${periodData.storage.by_file_type.length}</p>`;
-                html += `<p><strong>Largest:</strong> ${periodData.storage.by_file_type[0].type} - ${this.formatStorage(periodData.storage.by_file_type[0].total_gb)}</p>`;
+                html += `<p><strong>Largest:</strong> ${esc(periodData.storage.by_file_type[0].type)} - ${this.formatStorage(periodData.storage.by_file_type[0].total_gb)}</p>`;
                 if (periodData.storage.by_file_type.length > 1) {
                     const last = periodData.storage.by_file_type[periodData.storage.by_file_type.length - 1];
-                    html += `<p><strong>Smallest:</strong> ${last.type} - ${this.formatStorage(last.total_gb)}</p>`;
+                    html += `<p><strong>Smallest:</strong> ${esc(last.type)} - ${this.formatStorage(last.total_gb)}</p>`;
                 }
                 html += '</div>';
 
-                // Complete listing of all file types
-                html += '<div class="file-types-list">';
-                html += '<h5 style="margin: 15px 0 10px 0; color: var(--text-primary);">Complete Listing:</h5>';
-                periodData.storage.by_file_type.forEach((item, index) => {
-                    html += `<p class="file-type-item"><strong>${index + 1}.</strong> ${item.type}: ${this.formatStorage(item.total_gb)} (${Number(item.file_count).toLocaleString()} files)</p>`;
+                html += '<div class="file-types-list"><h5>Complete Listing</h5>';
+                periodData.storage.by_file_type.forEach((item, idx) => {
+                    html += `<p class="file-type-item"><strong>${idx + 1}.</strong> ${esc(item.type)}: ${this.formatStorage(item.total_gb)} (${Number(item.file_count).toLocaleString()} files)</p>`;
                 });
-                html += '</div>';
-                html += '</div>';
+                html += '</div></div>';
             }
-            html += '</div>';
-            html += '</div>'; // End Storage Column
+            html += '</div></div>';
 
-            html += '</div>'; // End trends-container
-            html += '</div>'; // End trend-content
+            html += '</div></div>';
         });
 
-        html += '</div>'; // End trends-section
+        html += '</div>';
         return html;
     }
 
@@ -3592,20 +3688,28 @@ class PixelProbeApp {
         const modalBody = modal.querySelector('.modal-body');
         if (!modalBody) return;
 
-        // Store trends data for chart recreation
         this.trendsData = trends;
-
-        // Render trends content
         modalBody.innerHTML = this.renderTrendsSection(trends);
-
-        // Setup tab switching
         this.setupTrendTabs();
 
-        // Create pie charts for all periods
+        this.openModal(modal, {
+            onClose: () => this.destroyFileTypeCharts()
+        });
         this.createFileTypeCharts(trends);
+    }
 
-        // Show modal
-        modal.style.display = 'flex';
+    destroyFileTypeCharts() {
+        if (this.fileTypeCharts) {
+            Object.values(this.fileTypeCharts).forEach(chart => chart.destroy());
+            this.fileTypeCharts = {};
+        }
+    }
+
+    refreshOpenTrendsCharts() {
+        const modal = document.querySelector('#trends-modal');
+        if (modal && getComputedStyle(modal).display !== 'none' && this.trendsData) {
+            this.createFileTypeCharts(this.trendsData);
+        }
     }
 
     createFileTypeCharts(trends) {
@@ -3724,58 +3828,48 @@ class PixelProbeApp {
     }
 
     setupTrendTabs() {
-        const tabs = document.querySelectorAll('.period-tab');
-        const contents = document.querySelectorAll('.trend-content');
+        const tabs = document.querySelectorAll('#trends-modal .period-tab');
+        const contents = document.querySelectorAll('#trends-modal .trend-content');
 
         tabs.forEach(tab => {
             tab.addEventListener('click', () => {
                 const period = tab.dataset.period;
 
-                // Update active tab
-                tabs.forEach(t => t.classList.remove('active'));
-                tab.classList.add('active');
-
-                // Update active content
-                contents.forEach(c => {
-                    if (c.dataset.period === period) {
-                        c.classList.add('active');
-                    } else {
-                        c.classList.remove('active');
-                    }
+                tabs.forEach(t => {
+                    const active = t === tab;
+                    t.classList.toggle('active', active);
+                    t.setAttribute('aria-selected', String(active));
                 });
+
+                contents.forEach(c => {
+                    c.classList.toggle('active', c.dataset.period === period);
+                });
+
+                if (this.fileTypeCharts && this.fileTypeCharts[period] && typeof this.fileTypeCharts[period].resize === 'function') {
+                    this.fileTypeCharts[period].resize();
+                }
             });
         });
     }
 
     async showApiDocs() {
-        // Navigate to API documentation page
         window.location.href = '/api-docs';
     }
 
     async showScanReports() {
         const modal = document.querySelector('#scan-reports-modal');
         if (!modal) return;
-        
-        // Show modal
-        modal.style.display = 'block';
-        
-        // Load reports
-        await this.loadScanReports();
-        
-        // Setup modal close handlers
-        const closeBtn = modal.querySelector('.modal-close');
-        if (closeBtn) {
-            closeBtn.onclick = () => {
-                modal.style.display = 'none';
-            };
+
+        if (!this._scanReportFiltersBound) {
+            this._scanReportFiltersBound = true;
+            ['#report-type-filter', '#report-status-filter'].forEach(sel => {
+                const select = document.querySelector(sel);
+                if (select) select.addEventListener('change', () => this.loadScanReports(1));
+            });
         }
-        
-        // Close on outside click
-        modal.onclick = (e) => {
-            if (e.target === modal) {
-                modal.style.display = 'none';
-            }
-        };
+
+        this.openModal(modal);
+        await this.loadScanReports();
     }
 
     async loadScanPaths() {
@@ -3808,33 +3902,10 @@ class PixelProbeApp {
         const modal = document.querySelector('#logs-modal');
         if (!modal) return;
 
-        modal.style.display = 'block';
+        this.openModal(modal, {
+            onClose: () => this.logViewer.stopAutoRefresh()
+        });
         this.logViewer.init();
-
-        // Setup close handlers
-        const closeBtn = modal.querySelector('.modal-close');
-        if (closeBtn) {
-            closeBtn.onclick = () => {
-                modal.style.display = 'none';
-                this.logViewer.stopAutoRefresh();
-            };
-        }
-        modal.onclick = (e) => {
-            if (e.target === modal) {
-                modal.style.display = 'none';
-                this.logViewer.stopAutoRefresh();
-            }
-        };
-
-        // Escape key handler
-        const escHandler = (e) => {
-            if (e.key === 'Escape' && modal.style.display === 'block') {
-                modal.style.display = 'none';
-                this.logViewer.stopAutoRefresh();
-                document.removeEventListener('keydown', escHandler);
-            }
-        };
-        document.addEventListener('keydown', escHandler);
     }
 
     async downloadLogs() {
@@ -3842,24 +3913,19 @@ class PixelProbeApp {
     }
 
     async purgeLogs() {
-        // Build purge params from current view filters
         const filters = this.logViewer.getFilterParams();
         const purgeBody = {};
         if (filters.scan_id) purgeBody.scan_id = filters.scan_id;
-        if (filters.start_time) purgeBody.before = new Date().toISOString();
         if (filters.level) purgeBody.level = filters.level;
+        purgeBody.before = new Date().toISOString();
 
-        const hasFilter = purgeBody.scan_id || purgeBody.before || purgeBody.level;
-        const confirmMsg = hasFilter
-            ? 'Purge the filtered logs? This cannot be undone.'
-            : 'Purge all logs? This cannot be undone.';
+        const hasScope = Boolean(purgeBody.scan_id || purgeBody.level);
+        const confirmMsg = hasScope
+            ? 'Purge matching logs up to now? This cannot be undone.'
+            : 'Purge all logs up to now? This cannot be undone.';
 
-        // If no filters, require explicit "purge all" intent
-        if (!hasFilter) {
-            purgeBody.before = new Date().toISOString();
-        }
-
-        if (!confirm(confirmMsg)) return;
+        const confirmed = await this.showConfirmModal('Purge Logs', confirmMsg, { confirmText: 'Purge', danger: true });
+        if (!confirmed) return;
         try {
             const response = await fetch('/api/logs/purge', {
                 method: 'POST',
@@ -3899,33 +3965,39 @@ class PixelProbeApp {
 
     showReportDetails(report) {
         const modal = document.createElement('div');
-        modal.className = 'modal';
-        modal.style.display = 'block';
+        modal.className = 'modal modal-nested';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'raw-report-details-title');
         const content = document.createElement('div');
         content.className = 'modal-content';
         const header = document.createElement('div');
         header.className = 'modal-header';
         const title = document.createElement('h3');
+        title.className = 'modal-title';
+        title.id = 'raw-report-details-title';
         title.textContent = 'Report Details';
         const closeButton = document.createElement('button');
+        closeButton.type = 'button';
         closeButton.className = 'modal-close';
+        closeButton.setAttribute('aria-label', 'Close');
         closeButton.textContent = '\u00d7';
         const body = document.createElement('div');
         body.className = 'modal-body';
         const output = document.createElement('pre');
+        output.className = 'scan-output-text';
         output.textContent = JSON.stringify(report, null, 2);
         body.appendChild(output);
         header.append(title, closeButton);
         content.append(header, body);
         modal.appendChild(content);
         document.body.appendChild(modal);
-        closeButton.addEventListener('click', () => modal.remove());
-        
+        const close = () => this.closeModal(modal);
+        closeButton.addEventListener('click', close);
         modal.onclick = (e) => {
-            if (e.target === modal) {
-                modal.remove();
-            }
+            if (e.target === modal) close();
         };
+        this.openModal(modal, { nested: true, removeOnClose: true });
     }
 
     async loadScanReports(page = 1) {
@@ -3963,109 +4035,136 @@ class PixelProbeApp {
             if (cardsContainer) cardsContainer.innerHTML = '';
 
             if (data.reports.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="8" class="text-center">No reports found</td></tr>';
-                if (cardsContainer) cardsContainer.innerHTML = '<p style="text-align: center; padding: 20px;">No reports found</p>';
+                tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted">No reports found</td></tr>';
+                if (cardsContainer) cardsContainer.innerHTML = '<div class="results-empty-state"><p>No reports found</p></div>';
+                this.updateScanReportsPagination(1, 1, 0);
                 return;
             }
 
             // Render reports in both formats
             data.reports.forEach((report) => {
                 const row = document.createElement('tr');
-                
-                // Format scan type
                 const scanType = report.scan_type.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase());
-                
-                // Format status with color
-                let statusClass = '';
+
+                let badgeVariant = 'badge-neutral';
                 switch (report.status) {
-                    case 'completed': statusClass = 'text-success'; break;
-                    case 'running': statusClass = 'text-info'; break;
-                    case 'error': statusClass = 'text-danger'; break;
-                    case 'cancelled': statusClass = 'text-warning'; break;
+                    case 'completed': badgeVariant = 'badge-success'; break;
+                    case 'running': badgeVariant = 'badge-info'; break;
+                    case 'error': badgeVariant = 'badge-danger'; break;
+                    case 'cancelled': badgeVariant = 'badge-warning'; break;
                 }
-                
-                // Calculate files processed based on scan type
+
                 let filesInfo = '';
                 let issuesInfo = '';
-                
                 if (report.scan_type === 'cleanup') {
-                    filesInfo = `${report.orphaned_records_found} orphaned`;
-                    issuesInfo = `${report.orphaned_records_deleted} deleted`;
+                    filesInfo = `${Number(report.orphaned_records_found || 0).toLocaleString()} orphaned`;
+                    issuesInfo = `${Number(report.orphaned_records_deleted || 0).toLocaleString()} deleted`;
                 } else if (report.scan_type === 'file_changes') {
-                    filesInfo = `${report.files_scanned} checked`;
-                    issuesInfo = `${report.files_changed} changed`;
+                    filesInfo = `${Number(report.files_scanned || 0).toLocaleString()} checked`;
+                    issuesInfo = `${Number(report.files_changed || 0).toLocaleString()} changed`;
                 } else {
-                    filesInfo = `${report.files_scanned}`;
-                    issuesInfo = `${report.files_corrupted} corrupted`;
+                    filesInfo = Number(report.files_scanned || 0).toLocaleString();
+                    issuesInfo = `${Number(report.files_corrupted || 0).toLocaleString()} corrupted`;
                     if (report.files_with_warnings > 0) {
-                        issuesInfo += `, ${report.files_with_warnings} warnings`;
+                        issuesInfo += `, ${Number(report.files_with_warnings).toLocaleString()} warnings`;
                     }
                 }
-                
+
                 const reportId = String(report.report_id);
-                const cell = (label, value) => {
+                const cell = (label, value, className = '') => {
                     const element = document.createElement('td');
                     element.dataset.label = label;
+                    if (className) element.className = className;
                     element.textContent = String(value == null ? '' : value);
                     return element;
                 };
+
                 const selectCell = document.createElement('td');
                 selectCell.dataset.label = 'Select';
                 const checkbox = document.createElement('input');
                 checkbox.type = 'checkbox';
                 checkbox.dataset.reportId = reportId;
                 checkbox.dataset.filename = String(report.filename || '');
+                checkbox.setAttribute('aria-label', `Select report ${reportId}`);
                 checkbox.addEventListener('change', () => this.toggleReportSelection(reportId, checkbox.checked));
                 selectCell.appendChild(checkbox);
-                row.append(selectCell, cell('Date', this.table.formatDate(report.start_time)), cell('Type', scanType));
+
+                row.append(selectCell, cell('Date', this.table.formatDate(report.start_time), 'date-cell'), cell('Type', scanType));
                 const statusCell = cell('Status', '');
                 const status = document.createElement('span');
-                status.className = statusClass;
+                status.className = `badge ${badgeVariant}`;
                 status.textContent = String(report.status || '');
                 statusCell.replaceChildren(status);
-                row.append(statusCell, cell('Duration', report.duration_formatted || 'N/A'), cell('Files', filesInfo), cell('Issues', issuesInfo));
+                row.append(
+                    statusCell,
+                    cell('Duration', report.duration_formatted || 'N/A', 'num-cell'),
+                    cell('Files', filesInfo, 'num-cell'),
+                    cell('Issues', issuesInfo)
+                );
+
                 const actionsCell = cell('Actions', '');
-                const makeReportButton = (title, handler) => {
+                const actionsWrap = document.createElement('div');
+                actionsWrap.className = 'report-actions-cell';
+                const makeReportButton = (title, icon, variant, labelText, handler) => {
                     const button = document.createElement('button');
-                    button.className = title === 'Delete Report' ? 'btn btn-sm btn-danger' : title === 'View Details' ? 'btn btn-sm btn-primary' : 'btn btn-sm btn-secondary';
+                    button.type = 'button';
+                    button.className = `btn btn-sm ${variant}${labelText ? '' : ' btn-icon-sq'}`;
                     button.title = title;
-                    button.textContent = title;
+                    button.setAttribute('aria-label', title);
+                    button.innerHTML = `<i class="fas ${icon}" aria-hidden="true"></i>`;
+                    if (labelText) button.append(` ${labelText}`);
                     button.addEventListener('click', handler);
                     return button;
                 };
-                actionsCell.replaceChildren(
-                    makeReportButton('View Details', () => this.viewScanReport(reportId)),
-                    makeReportButton('Export JSON', () => this.exportScanReport(reportId, 'json')),
-                    makeReportButton('Export PDF', () => this.exportScanReport(reportId, 'pdf')),
-                    makeReportButton('Delete Report', () => this.deleteScanReport(reportId))
+                actionsWrap.append(
+                    makeReportButton('View Details', 'fa-eye', 'btn-primary', 'View', () => this.viewScanReport(reportId)),
+                    makeReportButton('Export JSON', 'fa-file-code', 'btn-secondary', '', () => this.exportScanReport(reportId, 'json')),
+                    makeReportButton('Export PDF', 'fa-file-pdf', 'btn-secondary', '', () => this.exportScanReport(reportId, 'pdf')),
+                    makeReportButton('Delete Report', 'fa-trash', 'btn-danger', '', () => this.deleteScanReport(reportId))
                 );
+                actionsCell.appendChild(actionsWrap);
                 row.appendChild(actionsCell);
-                const buttons = actionsCell.querySelectorAll('button');
-
                 tbody.appendChild(row);
 
                 // Create mobile card
                 if (cardsContainer) {
                     const card = document.createElement('div');
                     card.className = 'report-card';
-                    const header = document.createElement('div'); header.className = 'report-card-header';
-                    const heading = document.createElement('h4'); heading.textContent = scanType;
-                    const headerActions = document.createElement('div'); headerActions.className = 'report-card-actions';
-                    const statusButton = document.createElement('button'); statusButton.className = `btn btn-xs ${statusClass === 'text-success' ? 'btn-success' : statusClass === 'text-danger' ? 'btn-danger' : 'btn-warning'}`; statusButton.textContent = String(report.status || '');
-                    const deleteButton = document.createElement('button'); deleteButton.className = 'btn btn-xs btn-danger'; deleteButton.title = 'Delete'; deleteButton.textContent = 'Delete'; deleteButton.addEventListener('click', () => this.deleteScanReport(reportId));
-                    headerActions.append(statusButton, deleteButton); header.append(heading, headerActions);
-                    const info = document.createElement('div'); info.className = 'report-card-info';
-                    info.textContent = `Date: ${this.table.formatDate(report.start_time)} | Duration: ${report.duration_formatted || 'N/A'} | Files: ${filesInfo} | Issues: ${issuesInfo}`;
-                    const footer = document.createElement('div'); footer.className = 'report-card-footer';
-                    const cardButton = (title, handler) => { const button = document.createElement('button'); button.className = 'btn btn-sm btn-secondary'; button.title = title; button.textContent = title; button.addEventListener('click', handler); return button; };
-                    const view = cardButton('View', () => this.viewScanReport(reportId)); view.className = 'btn btn-sm btn-primary';
-                    footer.append(view, cardButton('Export JSON', () => this.exportScanReport(reportId, 'json')), cardButton('Export PDF', () => this.exportScanReport(reportId, 'pdf')));
+                    const header = document.createElement('div');
+                    header.className = 'report-card-header';
+                    const heading = document.createElement('h4');
+                    heading.textContent = scanType;
+                    const statusBadge = document.createElement('span');
+                    statusBadge.className = `badge ${badgeVariant}`;
+                    statusBadge.textContent = String(report.status || '');
+                    header.append(heading, statusBadge);
+
+                    const info = document.createElement('div');
+                    info.className = 'report-card-info';
+                    const addMeta = (k, v) => {
+                        const p = document.createElement('div');
+                        const strong = document.createElement('strong');
+                        strong.textContent = `${k}: `;
+                        p.append(strong, String(v));
+                        info.appendChild(p);
+                    };
+                    addMeta('Started', this.table.formatDate(report.start_time));
+                    addMeta('Duration', report.duration_formatted || 'N/A');
+                    addMeta('Files', filesInfo);
+                    addMeta('Issues', issuesInfo);
+
+                    const footer = document.createElement('div');
+                    footer.className = 'report-card-footer';
+                    const view = makeReportButton('View Details', 'fa-eye', 'btn-primary report-card-primary', 'View', () => this.viewScanReport(reportId));
+                    const jsonBtn = makeReportButton('Export JSON', 'fa-file-code', 'btn-secondary', 'JSON', () => this.exportScanReport(reportId, 'json'));
+                    const pdfBtn = makeReportButton('Export PDF', 'fa-file-pdf', 'btn-secondary', 'PDF', () => this.exportScanReport(reportId, 'pdf'));
+                    const delBtn = makeReportButton('Delete Report', 'fa-trash', 'btn-danger', '', () => this.deleteScanReport(reportId));
+                    footer.append(view, jsonBtn, pdfBtn, delBtn);
                     card.append(header, info, footer);
                     cardsContainer.appendChild(card);
                 }
             });
 
-            // Update pagination
             this.updateScanReportsPagination(data.page, data.pages, data.total);
             
         } catch (error) {
@@ -4076,36 +4175,48 @@ class PixelProbeApp {
     updateScanReportsPagination(currentPage, totalPages, totalItems) {
         const paginationContainer = document.querySelector('#scan-reports-pagination');
         if (!paginationContainer) return;
-        
+
         const pagination = document.createElement('div');
         pagination.className = 'pagination';
-        const addButton = (label, page) => {
+
+        const info = document.createElement('span');
+        info.className = 'pagination-info';
+        info.textContent = `Total: ${Number(totalItems || 0).toLocaleString()} reports`;
+        pagination.appendChild(info);
+
+        const buttons = document.createElement('div');
+        buttons.className = 'pagination-buttons';
+        const addButton = (label, page, disabled = false) => {
             const button = document.createElement('button');
+            button.type = 'button';
             button.className = 'pagination-btn';
             button.textContent = label;
-            button.addEventListener('click', () => this.loadScanReports(page));
-            pagination.appendChild(button);
+            button.disabled = disabled;
+            if (!disabled) {
+                button.addEventListener('click', () => this.loadScanReports(page));
+            }
+            buttons.appendChild(button);
         };
-        if (currentPage > 1) addButton('Previous', currentPage - 1);
+        addButton('Previous', currentPage - 1, currentPage <= 1);
         for (let i = 1; i <= totalPages; i++) {
             if (i === currentPage) {
-                const current = document.createElement('span');
-                current.className = 'pagination-current';
+                const current = document.createElement('button');
+                current.type = 'button';
+                current.className = 'pagination-btn pagination-current';
+                current.setAttribute('aria-current', 'page');
                 current.textContent = String(i);
-                pagination.appendChild(current);
+                buttons.appendChild(current);
             } else if (i === 1 || i === totalPages || (i >= currentPage - 2 && i <= currentPage + 2)) {
                 addButton(String(i), i);
             } else if (i === currentPage - 3 || i === currentPage + 3) {
                 const ellipsis = document.createElement('span');
+                ellipsis.className = 'text-muted';
                 ellipsis.textContent = '...';
-                pagination.appendChild(ellipsis);
+                buttons.appendChild(ellipsis);
             }
         }
-        if (currentPage < totalPages) addButton('Next', currentPage + 1);
-        const info = document.createElement('span');
-        info.className = 'pagination-info';
-        info.textContent = `Total: ${totalItems} reports`;
-        pagination.appendChild(info);
+        addButton('Next', currentPage + 1, currentPage >= totalPages);
+        pagination.appendChild(buttons);
         paginationContainer.replaceChildren(pagination);
     }
 
@@ -4161,30 +4272,32 @@ class PixelProbeApp {
             
             detailsHtml += '</div>';
             
-            // Show in a simple alert for now (could be improved with a modal)
             const detailModal = document.createElement('div');
-            detailModal.className = 'modal scan-report-details-modal';
-            detailModal.style.display = 'block';
+            detailModal.className = 'modal modal-nested scan-report-details-modal';
+            detailModal.setAttribute('role', 'dialog');
+            detailModal.setAttribute('aria-modal', 'true');
+            detailModal.setAttribute('aria-labelledby', 'scan-report-details-title');
             detailModal.innerHTML = `
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h3 class="modal-title">Scan Report Details</h3>
-                        <button class="modal-close">&times;</button>
+                        <h3 class="modal-title" id="scan-report-details-title">Scan Report Details</h3>
+                        <button type="button" class="modal-close" aria-label="Close">&times;</button>
                     </div>
                     <div class="modal-body">
                         ${detailsHtml}
                     </div>
                 </div>
             `;
-            
+
             document.body.appendChild(detailModal);
-            
-            // Setup close handlers
+
             const closeBtn = detailModal.querySelector('.modal-close');
-            closeBtn.onclick = () => detailModal.remove();
+            const closeDetail = () => this.closeModal(detailModal);
+            closeBtn.onclick = closeDetail;
             detailModal.onclick = (e) => {
-                if (e.target === detailModal) detailModal.remove();
+                if (e.target === detailModal) closeDetail();
             };
+            this.openModal(detailModal, { nested: true, removeOnClose: true });
             
         } catch (error) {
             this.showNotification('Failed to load report details', 'error');
@@ -4210,26 +4323,24 @@ class PixelProbeApp {
         }
     }
     async deleteScanReport(reportId) {
-        if (!confirm('Delete this report? This cannot be undone.')) {
-            return;
-        }
-        
+        const confirmed = await this.showConfirmModal(
+            'Delete Scan Report',
+            'Delete this report? This cannot be undone.',
+            { confirmText: 'Delete', danger: true }
+        );
+        if (!confirmed) return;
+
         try {
             const response = await fetch(`/api/scan-reports/${reportId}`, {
                 method: 'DELETE',
-                headers: {
-                    'Content-Type': 'application/json'
-                }
+                headers: { 'Content-Type': 'application/json' }
             });
-            
+
             if (!response.ok) throw new Error('Failed to delete report');
-            
-            const result = await response.json();
+
+            await response.json();
             this.showNotification('Report deleted', 'success');
-            
-            // Reload the reports list
             await this.loadScanReports();
-            
         } catch (error) {
             this.showNotification('Failed to delete report', 'error');
         }
@@ -4283,10 +4394,12 @@ class PixelProbeApp {
         }
 
         try {
-            // Get filenames for selected reports
+            // Get filenames for selected reports using stored metadata when available
             const filenames = [];
             for (const reportId of this.selectedReports) {
-                filenames.push(`scan_report_${reportId}.json`);
+                const cb = document.querySelector(`#scan-reports-table input[data-report-id="${CSS.escape(reportId)}"]`);
+                const stored = cb && cb.dataset.filename ? cb.dataset.filename : '';
+                filenames.push(stored || `scan_report_${reportId}.json`);
             }
 
             const response = await fetch('/api/reports/download-multiple', {
@@ -4341,24 +4454,33 @@ class PixelProbeApp {
             return;
         }
 
-        if (!confirm(`Delete ${this.selectedReports.size} report(s)?`)) {
-            return;
-        }
+        const count = this.selectedReports.size;
+        const confirmed = await this.showConfirmModal(
+            'Delete Scan Reports',
+            `Delete ${count} selected report(s)? This cannot be undone.`,
+            { confirmText: 'Delete', danger: true }
+        );
+        if (!confirmed) return;
 
+        const deleteBtn = document.getElementById('deleteBtn');
+        if (deleteBtn) deleteBtn.disabled = true;
+        let failed = 0;
         try {
             for (const reportId of this.selectedReports) {
-                await fetch(`/api/scan-reports/${reportId}`, {
+                const res = await fetch(`/api/scan-reports/${reportId}`, {
                     method: 'DELETE',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    }
+                    headers: { 'Content-Type': 'application/json' }
                 });
+                if (!res.ok) failed++;
             }
 
-            this.showNotification(`Deleted ${this.selectedReports.size} report(s)`, 'success');
+            if (failed > 0) {
+                this.showNotification(`Deleted ${count - failed} of ${count} report(s)`, 'warning');
+            } else {
+                this.showNotification(`Deleted ${count} report(s)`, 'success');
+            }
             this.selectedReports.clear();
             this.updateReportSelectionUI();
-            // Clear the select-all checkbox
             const selectAllCheckbox = document.getElementById('select-all-reports');
             if (selectAllCheckbox) selectAllCheckbox.checked = false;
             await this.loadScanReports();
@@ -4367,29 +4489,39 @@ class PixelProbeApp {
         }
     }
 
+    positionDropdownMenu(menu, trigger) {
+        if (!menu || !trigger || typeof trigger.getBoundingClientRect !== 'function') return;
+        menu.classList.remove('open-up');
+        const triggerRect = trigger.getBoundingClientRect();
+        const menuHeight = menu.offsetHeight || 160;
+        const spaceBelow = window.innerHeight - triggerRect.bottom;
+        if (spaceBelow < menuHeight + 12 && triggerRect.top > menuHeight + 12) {
+            menu.classList.add('open-up');
+        }
+        if (triggerRect.left + 190 > window.innerWidth) {
+            menu.classList.add('align-end');
+        }
+    }
+
     toggleDropdown(event, dropdownId) {
         event.stopPropagation();
         const dropdown = document.getElementById(dropdownId);
-        
-        // Close all other dropdowns
-        document.querySelectorAll('.dropdown-menu').forEach(menu => {
-            if (menu.id !== dropdownId) {
-                menu.style.display = 'none';
-            }
-        });
-        
-        // Toggle current dropdown
-        dropdown.style.display = dropdown.style.display === 'none' ? 'block' : 'none';
-        
-        // Close on outside click
-        const closeDropdown = (e) => {
-            if (!e.target.closest('.dropdown')) {
-                dropdown.style.display = 'none';
-                document.removeEventListener('click', closeDropdown);
-            }
-        };
-        
-        if (dropdown.style.display === 'block') {
+        if (!dropdown) return;
+        const trigger = event.currentTarget || dropdown.previousElementSibling;
+        const willOpen = dropdown.style.display === 'none' || dropdown.style.display === '';
+
+        this.closeAllDropdowns();
+        if (willOpen) {
+            dropdown.style.display = 'block';
+            if (trigger) trigger.setAttribute('aria-expanded', 'true');
+            this.positionDropdownMenu(dropdown, trigger);
+
+            const closeDropdown = (e) => {
+                if (!e.target.closest('.dropdown')) {
+                    this.closeAllDropdowns();
+                    document.removeEventListener('click', closeDropdown);
+                }
+            };
             setTimeout(() => document.addEventListener('click', closeDropdown), 0);
         }
     }
@@ -4397,18 +4529,22 @@ class PixelProbeApp {
     toggleExportMenu(event) {
         event.stopPropagation();
         const menu = document.getElementById('exportDropdownMenu');
-        menu.classList.toggle('show');
-        
-        // Close menu when clicking outside
-        const closeMenu = (e) => {
-            if (!e.target.closest('.export-dropdown')) {
-                menu.classList.remove('show');
-                document.removeEventListener('click', closeMenu);
-            }
-        };
-        
-        if (menu.classList.contains('show')) {
-            document.addEventListener('click', closeMenu);
+        if (!menu) return;
+        const trigger = event.currentTarget || menu.previousElementSibling;
+        const willOpen = !menu.classList.contains('show');
+        this.closeAllDropdowns();
+        if (willOpen) {
+            menu.classList.add('show');
+            if (trigger) trigger.setAttribute('aria-expanded', 'true');
+            this.positionDropdownMenu(menu, trigger);
+            const closeMenu = (e) => {
+                if (!e.target.closest('.export-dropdown')) {
+                    menu.classList.remove('show');
+                    if (trigger) trigger.setAttribute('aria-expanded', 'false');
+                    document.removeEventListener('click', closeMenu);
+                }
+            };
+            setTimeout(() => document.addEventListener('click', closeMenu), 0);
         }
     }
 
@@ -4501,9 +4637,12 @@ class PixelProbeApp {
         }
 
         if (this.table.selectedFiles.size > 10) {
-            if (!confirm(`Download ${this.table.selectedFiles.size} files?`)) {
-                return;
-            }
+            const confirmed = await this.showConfirmModal(
+                'Download Files',
+                `Download ${this.table.selectedFiles.size} selected files?`,
+                { confirmText: 'Download' }
+            );
+            if (!confirmed) return;
         }
 
         // Download files one by one with a small delay
@@ -4637,7 +4776,7 @@ class PixelProbeApp {
 
             if (response.ok) {
                 this.showNotification(`Integrity check started for ${fileIds.length} files`, 'success');
-                this.progress.startMonitoring('file_changes');
+                this.progress.startMonitoring('file-changes');
             } else {
                 throw new Error('Integrity check failed');
             }
@@ -4647,35 +4786,39 @@ class PixelProbeApp {
     }
 
     closeAllDropdowns() {
-        // Close all dropdown menus
         document.querySelectorAll('.dropdown-menu').forEach(menu => {
             menu.style.display = 'none';
+            menu.classList.remove('open-up');
+        });
+        document.querySelectorAll('.export-dropdown-menu.show').forEach(menu => {
+            menu.classList.remove('show', 'open-up');
+        });
+        document.querySelectorAll('[aria-haspopup="menu"][aria-expanded="true"]').forEach(trigger => {
+            trigger.setAttribute('aria-expanded', 'false');
         });
     }
 
     toggleActionDropdown(event, dropdownId) {
         event.stopPropagation();
         const dropdown = document.getElementById(dropdownId);
+        if (!dropdown) return;
+        const trigger = event.currentTarget || dropdown.previousElementSibling;
+        const willOpen = dropdown.style.display === 'none' || dropdown.style.display === '';
 
-        // Close all other dropdowns
-        document.querySelectorAll('.dropdown-menu').forEach(menu => {
-            if (menu.id !== dropdownId) {
-                menu.style.display = 'none';
+        this.closeAllDropdowns();
+
+        if (willOpen) {
+            dropdown.style.display = 'block';
+            if (trigger) trigger.setAttribute('aria-expanded', 'true');
+            if (typeof this.positionDropdownMenu === 'function') {
+                this.positionDropdownMenu(dropdown, trigger);
             }
-        });
-
-        // Toggle current dropdown
-        dropdown.style.display = dropdown.style.display === 'none' ? 'block' : 'none';
-
-        // Close on outside click
-        const closeDropdown = (e) => {
-            if (!e.target.closest('.action-dropdown')) {
-                dropdown.style.display = 'none';
-                document.removeEventListener('click', closeDropdown);
-            }
-        };
-
-        if (dropdown.style.display === 'block') {
+            const closeDropdown = (e) => {
+                if (!e.target.closest('.action-dropdown')) {
+                    this.closeAllDropdowns();
+                    document.removeEventListener('click', closeDropdown);
+                }
+            };
             setTimeout(() => document.addEventListener('click', closeDropdown), 0);
         }
     }
@@ -4695,46 +4838,62 @@ class PixelProbeApp {
     }
 
     showScanOutputModal(file) {
-        // Create modal if it doesn't exist
         let modal = document.querySelector('#scan-output-modal');
         if (!modal) {
             modal = document.createElement('div');
             modal.id = 'scan-output-modal';
             modal.className = 'modal';
+            modal.setAttribute('role', 'dialog');
+            modal.setAttribute('aria-modal', 'true');
+            modal.setAttribute('aria-labelledby', 'scan-output-modal-title');
             modal.innerHTML = `
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h3 class="modal-title">Scan Details</h3>
-                        <button class="modal-close">&times;</button>
+                        <div class="d-flex align-items-center gap-2">
+                            <h3 class="modal-title" id="scan-output-modal-title">Scan Details</h3>
+                            <span id="scan-output-status-badge" class="badge"></span>
+                        </div>
+                        <button type="button" class="modal-close" aria-label="Close">&times;</button>
                     </div>
                     <div class="modal-body"></div>
                 </div>
             `;
             document.body.appendChild(modal);
         }
-        
+
+        const verdict = fileStatus(file);
+        const statusBadge = modal.querySelector('#scan-output-status-badge');
+        if (statusBadge) {
+            statusBadge.className = `badge badge-${verdict.cls}`;
+            statusBadge.textContent = verdict.text;
+        }
+
         const modalBody = modal.querySelector('.modal-body');
-        
-        // Verdict sections lead; the raw transcript is supporting evidence and
-        // stays collapsed until the reader asks for it
         const details = fileDetailSections(file);
         const verdicts = details.filter(d => d.label !== 'Scan Output');
         const transcript = details.find(d => d.label === 'Scan Output');
 
         const detailsContainer = document.createElement('div');
         detailsContainer.className = 'scan-output-details';
-        const addSummary = (label, value) => {
-            const paragraph = document.createElement('p');
-            const heading = document.createElement('strong');
-            heading.textContent = `${label}:`;
-            paragraph.append(heading, ` ${value}`);
-            detailsContainer.appendChild(paragraph);
+        const metaCard = document.createElement('div');
+        metaCard.className = 'detail-meta-card';
+        const addMeta = (label, value, isMono = false) => {
+            const k = document.createElement('span');
+            k.className = 'detail-meta-k';
+            k.textContent = label;
+            const v = document.createElement('span');
+            v.className = `detail-meta-v${isMono ? ' mono' : ''}`;
+            v.textContent = value;
+            metaCard.append(k, v);
         };
-        addSummary('File', file.file_path);
-        addSummary('Status', fileStatus(file).text);
-        addSummary('Tool', file.scan_tool || 'N/A');
-        addSummary('Scanned', file.scan_date ? new Date(file.scan_date).toLocaleString() : 'N/A');
-        if (file.last_integrity_check_date) addSummary('Last Integrity Check', new Date(file.last_integrity_check_date).toLocaleString());
+        addMeta('File', file.file_path, true);
+        addMeta('Tool', file.scan_tool || 'N/A');
+        addMeta('Scanned', file.scan_date ? new Date(file.scan_date).toLocaleString() : 'N/A');
+        if (file.last_integrity_check_date) {
+            addMeta('Last Integrity Check', new Date(file.last_integrity_check_date).toLocaleString());
+        }
+        detailsContainer.appendChild(metaCard);
+
         verdicts.forEach((detail) => {
             const section = document.createElement('section');
             section.className = `detail-section detail-${DETAIL_SEVERITY[detail.label] || 'neutral'}`;
@@ -4760,25 +4919,18 @@ class PixelProbeApp {
         }
         if (details.length === 0) {
             const empty = document.createElement('p');
-            empty.textContent = 'No scan output available';
+            empty.className = 'text-muted';
+            empty.textContent = 'No scan output available.';
             detailsContainer.appendChild(empty);
         }
         modalBody.replaceChildren(detailsContainer);
-        
-        modal.style.display = 'block';
-        
-        // Setup close handlers
+
         const closeBtn = modal.querySelector('.modal-close');
-        if (closeBtn) {
-            closeBtn.onclick = () => modal.style.display = 'none';
-        }
-        
-        // Close on outside click
+        if (closeBtn) closeBtn.onclick = () => this.closeModal(modal);
         modal.onclick = (e) => {
-            if (e.target === modal) {
-                modal.style.display = 'none';
-            }
+            if (e.target === modal) this.closeModal(modal);
         };
+        this.openModal(modal);
     }
 
     async cancelCurrentOperation() {
@@ -4818,8 +4970,8 @@ class PixelProbeApp {
     async showSchedules() {
         const modal = document.querySelector('#schedules-modal');
         if (!modal) return;
-        
-        modal.style.display = 'block';
+
+        this.openModal(modal);
         await this.loadSchedules();
     }
 
@@ -4827,10 +4979,10 @@ class PixelProbeApp {
         try {
             const response = await fetch('/api/schedules');
             const data = await response.json();
-            
+
             const listContainer = document.querySelector('#schedules-list');
             if (!listContainer) return;
-            
+
             listContainer.replaceChildren();
             if (!data.schedules || data.schedules.length === 0) {
                 const empty = document.createElement('p');
@@ -4855,18 +5007,25 @@ class PixelProbeApp {
         header.className = 'schedule-header';
         const name = document.createElement('h4');
         name.textContent = schedule.name;
+        const stateBadge = document.createElement('span');
+        stateBadge.className = `badge ${schedule.is_active ? 'badge-success' : 'badge-warning'}`;
+        stateBadge.textContent = schedule.is_active ? 'Active' : 'Paused';
+        name.append(' ', stateBadge);
+
         const actions = document.createElement('div');
         actions.className = 'schedule-actions';
         const button = (classes, title, icon, handler) => {
             const element = document.createElement('button');
-            element.className = classes;
+            element.type = 'button';
+            element.className = `${classes} btn-icon-sq`;
             element.title = title;
-            element.innerHTML = `<i class="fas ${icon}"></i>`;
+            element.setAttribute('aria-label', title);
+            element.innerHTML = `<i class="fas ${icon}" aria-hidden="true"></i>`;
             element.addEventListener('click', handler);
             return element;
         };
         actions.append(
-            button('btn btn-sm btn-primary', 'Edit Schedule', 'fa-edit', () => this.showEditSchedule(schedule.id)),
+            button('btn btn-sm btn-secondary', 'Edit Schedule', 'fa-edit', () => this.showEditSchedule(schedule.id)),
             button(`btn btn-sm ${schedule.has_healthcheck ? 'btn-success' : 'btn-info'}`, schedule.has_healthcheck ? (schedule.healthcheck_active ? 'Healthcheck Active' : 'Healthcheck Configured (Inactive)') : 'Configure Healthcheck', 'fa-heartbeat', () => this.showHealthcheckConfig(schedule.id, schedule.name)),
             button(`btn btn-sm ${schedule.is_active ? 'btn-warning' : 'btn-success'}`, schedule.is_active ? 'Disable Schedule' : 'Enable Schedule', schedule.is_active ? 'fa-pause' : 'fa-play', () => this.toggleSchedule(schedule.id, !schedule.is_active)),
             button('btn btn-sm btn-danger', 'Delete Schedule', 'fa-trash', () => this.deleteSchedule(schedule.id)),
@@ -4874,19 +5033,25 @@ class PixelProbeApp {
         header.append(name, actions);
         const info = document.createElement('div');
         info.className = 'schedule-info';
-        const addDetail = (label, value) => {
+        const addDetail = (label, value, isCode = false) => {
             const paragraph = document.createElement('p');
             const strong = document.createElement('strong');
             strong.textContent = `${label}:`;
-            paragraph.append(strong, ` ${value}`);
+            if (isCode) {
+                const code = document.createElement('code');
+                code.textContent = value;
+                paragraph.append(strong, ' ', code);
+            } else {
+                paragraph.append(strong, ` ${value}`);
+            }
             info.appendChild(paragraph);
         };
-        addDetail('Schedule', schedule.cron_expression);
+        addDetail('Schedule', schedule.cron_expression, true);
         addDetail('Type', this.formatScanType(schedule.scan_type || 'normal'));
         if (schedule.time_budget_minutes) addDetail('Time Budget', `${schedule.time_budget_minutes} min/run`);
         addDetail('Next Run', schedule.next_run ? new Date(schedule.next_run).toLocaleString() : 'Not scheduled');
         addDetail('Last Run', schedule.last_run ? new Date(schedule.last_run).toLocaleString() : 'Never');
-        if (schedule.scan_paths && schedule.scan_paths.length > 0) addDetail('Paths', schedule.scan_paths.join(', '));
+        if (schedule.scan_paths && schedule.scan_paths.length > 0) addDetail('Paths', schedule.scan_paths.join(', '), true);
         item.append(header, info);
         return item;
     }
@@ -4894,12 +5059,11 @@ class PixelProbeApp {
     showAddSchedule() {
         const modal = document.querySelector('#add-schedule-modal');
         if (modal) {
-            modal.style.display = 'block';
-
-            // Reset form
             const form = document.querySelector('#add-schedule-form');
             if (form) form.reset();
+            this.toggleScheduleInput();
             this.toggleBudgetInput();
+            this.openModal(modal, { nested: true });
         }
     }
 
@@ -4907,28 +5071,28 @@ class PixelProbeApp {
         const scheduleType = document.querySelector('#schedule-type').value;
         const cronInput = document.querySelector('#cron-input');
         const intervalInput = document.querySelector('#interval-input');
+        const cronField = document.querySelector('#cron-expression');
+        const intervalField = document.querySelector('#interval-value');
 
-        if (scheduleType === 'cron') {
-            cronInput.style.display = 'block';
-            intervalInput.style.display = 'none';
-        } else {
-            cronInput.style.display = 'none';
-            intervalInput.style.display = 'block';
-        }
+        const isCron = scheduleType === 'cron';
+        cronInput.style.display = isCron ? 'block' : 'none';
+        intervalInput.style.display = isCron ? 'none' : 'block';
+        if (cronField) cronField.required = isCron;
+        if (intervalField) intervalField.required = !isCron;
     }
 
     toggleEditScheduleInput() {
         const scheduleType = document.querySelector('#edit-schedule-type').value;
         const cronInput = document.querySelector('#edit-cron-input');
         const intervalInput = document.querySelector('#edit-interval-input');
+        const cronField = document.querySelector('#edit-cron-expression');
+        const intervalField = document.querySelector('#edit-interval-value');
 
-        if (scheduleType === 'cron') {
-            cronInput.style.display = 'block';
-            intervalInput.style.display = 'none';
-        } else {
-            cronInput.style.display = 'none';
-            intervalInput.style.display = 'block';
-        }
+        const isCron = scheduleType === 'cron';
+        cronInput.style.display = isCron ? 'block' : 'none';
+        intervalInput.style.display = isCron ? 'none' : 'block';
+        if (cronField) cronField.required = isCron;
+        if (intervalField) intervalField.required = !isCron;
     }
 
     toggleBudgetInput(prefix = '') {
@@ -4937,15 +5101,26 @@ class PixelProbeApp {
             scanType === 'file_changes' ? 'block' : 'none';
     }
 
+    parseIntervalExpression(expr) {
+        const value = String(expr || '').trim();
+        const canonical = value.match(/^interval:(hours|days|weeks):(\d+)$/i);
+        if (canonical) {
+            return { unit: canonical[1].toLowerCase(), amount: canonical[2] };
+        }
+        const legacy = value.match(/^(\d+)\s+(hour|day|week)s?$/i);
+        if (legacy) {
+            return { unit: `${legacy[2].toLowerCase()}s`, amount: legacy[1] };
+        }
+        return null;
+    }
+
     async showEditSchedule(scheduleId) {
         try {
-            // Load schedule data
             const response = await fetch(`/api/schedules/${scheduleId}`);
             if (!response.ok) throw new Error('Failed to load schedule');
 
             const schedule = await response.json();
 
-            // Populate form fields
             document.getElementById('edit-schedule-id').value = schedule.id;
             document.getElementById('edit-schedule-name').value = schedule.name || '';
             document.getElementById('edit-scan-type').value = schedule.scan_type || 'normal';
@@ -4955,41 +5130,36 @@ class PixelProbeApp {
             document.getElementById('edit-time-budget-minutes').value = schedule.time_budget_minutes || '';
             this.toggleBudgetInput('edit-');
 
-            // Determine if it's cron or interval
             const cronExpression = schedule.cron_expression || '';
-            const isCron = !cronExpression.match(/^\d+\s+(hour|day|week)s?$/i);
+            const parsedInterval = this.parseIntervalExpression(cronExpression);
 
-            if (isCron) {
+            if (!parsedInterval) {
                 document.getElementById('edit-schedule-type').value = 'cron';
                 document.getElementById('edit-cron-expression').value = cronExpression;
-                document.getElementById('edit-cron-input').style.display = 'block';
-                document.getElementById('edit-interval-input').style.display = 'none';
+                document.getElementById('edit-interval-value').value = '';
             } else {
-                // Parse interval (e.g., "24 hours", "7 days")
-                const match = cronExpression.match(/^(\d+)\s+(hour|day|week)s?$/i);
-                if (match) {
-                    document.getElementById('edit-schedule-type').value = 'interval';
-                    document.getElementById('edit-interval-value').value = match[1];
-                    document.getElementById('edit-interval-unit').value = match[2].toLowerCase() + 's';
-                    document.getElementById('edit-cron-input').style.display = 'none';
-                    document.getElementById('edit-interval-input').style.display = 'block';
-                }
+                document.getElementById('edit-schedule-type').value = 'interval';
+                document.getElementById('edit-interval-value').value = parsedInterval.amount;
+                document.getElementById('edit-interval-unit').value = parsedInterval.unit;
+                document.getElementById('edit-cron-expression').value = '';
             }
+            this.toggleEditScheduleInput();
 
-            // Setup form submission
             const form = document.getElementById('edit-schedule-form');
             form.onsubmit = async (e) => {
                 e.preventDefault();
                 await this.saveScheduleEdit();
             };
 
-            this.openModal('edit-schedule-modal');
+            this.openModal('edit-schedule-modal', { nested: true });
         } catch (error) {
             this.showNotification('Failed to load schedule', 'error');
         }
     }
 
     async saveScheduleEdit() {
+        const submitBtn = document.querySelector('#edit-schedule-form button[type="submit"]');
+        if (submitBtn) submitBtn.disabled = true;
         try {
             const scheduleId = document.getElementById('edit-schedule-id').value;
             const name = document.getElementById('edit-schedule-name').value;
@@ -5001,11 +5171,11 @@ class PixelProbeApp {
 
             let cronExpression;
             if (scheduleType === 'cron') {
-                cronExpression = document.getElementById('edit-cron-expression').value;
+                cronExpression = document.getElementById('edit-cron-expression').value.trim();
             } else {
                 const intervalValue = document.getElementById('edit-interval-value').value;
                 const intervalUnit = document.getElementById('edit-interval-unit').value;
-                cronExpression = `${intervalValue} ${intervalUnit}`;
+                cronExpression = `interval:${intervalUnit}:${intervalValue}`;
             }
 
             const scanPaths = paths.trim() ? paths.split('\n').map(p => p.trim()).filter(p => p) : [];
@@ -5037,6 +5207,8 @@ class PixelProbeApp {
             }
         } catch (error) {
             this.showNotification(`Failed to update schedule: ${error.message}`, 'error');
+        } finally {
+            if (submitBtn) submitBtn.disabled = false;
         }
     }
 
@@ -5047,7 +5219,7 @@ class PixelProbeApp {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ is_active: activate })
             });
-            
+
             if (response.ok) {
                 this.showNotification(`Schedule ${activate ? 'enabled' : 'disabled'}`, 'success');
                 await this.loadSchedules();
@@ -5060,7 +5232,12 @@ class PixelProbeApp {
     }
 
     async deleteSchedule(scheduleId) {
-        if (!confirm('Delete this schedule?')) return;
+        const confirmed = await this.showConfirmModal(
+            'Delete Schedule',
+            'Delete this schedule? This cannot be undone.',
+            { confirmText: 'Delete', danger: true }
+        );
+        if (!confirmed) return;
 
         try {
             const response = await fetch(`/api/schedules/${scheduleId}`, {
@@ -5083,29 +5260,32 @@ class PixelProbeApp {
         const modal = document.querySelector('#healthcheck-modal');
         if (!modal) return;
 
-        // Store current schedule ID
         this.currentScheduleId = scheduleId;
+        this.currentHealthcheckConfigId = null;
 
-        // Update modal title
         const modalTitle = document.querySelector('#healthcheck-modal-title');
         if (modalTitle) {
-            modalTitle.textContent = `Healthcheck for: ${scheduleName}`;
+            modalTitle.textContent = `Healthcheck: ${scheduleName}`;
         }
 
-        // Load existing config if any
         await this.loadHealthcheckConfig(scheduleId);
-
-        modal.style.display = 'block';
+        this.openModal(modal, { nested: true });
     }
 
     async loadHealthcheckConfig(scheduleId) {
+        const deleteBtn = document.querySelector('#healthcheck-delete-btn');
+        const testBtn = document.querySelector('#healthcheck-test-btn');
+        const configIdInput = document.querySelector('#healthcheck-config-id');
+        const statusDiv = document.querySelector('#healthcheck-status');
+
         try {
             const response = await fetch(`/api/healthcheck/schedule/${scheduleId}`);
 
             if (response.ok) {
                 const config = await response.json();
+                this.currentHealthcheckConfigId = config.id;
+                if (configIdInput) configIdInput.value = String(config.id || '');
 
-                // Populate form with existing config
                 document.querySelector('#healthcheck-url').value = config.healthcheck_url || '';
                 document.querySelector('#healthcheck-active').checked = config.is_active !== false;
                 document.querySelector('#send-start-ping').checked = config.send_start_ping !== false;
@@ -5113,26 +5293,23 @@ class PixelProbeApp {
                 document.querySelector('#send-failure-ping').checked = config.send_failure_ping !== false;
                 document.querySelector('#include-report-data').checked = config.include_report_data !== false;
 
-                // Show delete button if config exists
-                const deleteBtn = document.querySelector('#delete-healthcheck-btn');
-                if (deleteBtn) {
-                    deleteBtn.style.display = 'inline-block';
-                    deleteBtn.onclick = () => this.deleteHealthcheckConfig(config.id);
-                }
+                if (deleteBtn) deleteBtn.style.display = 'inline-flex';
+                if (testBtn) testBtn.style.display = 'inline-flex';
 
-                // Show last ping status if available
-                const statusDiv = document.querySelector('#healthcheck-status');
-                if (statusDiv && config.last_ping_time) {
-                    const lastPing = new Date(config.last_ping_time).toLocaleString();
-                    const statusClass = config.last_ping_status === 'success' ? 'text-success' : 'text-danger';
-                    const message = document.createElement('p');
-                    message.className = statusClass;
-                    message.textContent = `Last ping: ${lastPing} (${config.last_ping_status || 'unknown'})`;
-                    statusDiv.replaceChildren(message);
-                    statusDiv.style.display = 'block';
+                if (statusDiv) {
+                    if (config.last_ping_time) {
+                        const lastPing = new Date(config.last_ping_time).toLocaleString();
+                        const ok = config.last_ping_status === 'success';
+                        statusDiv.className = `status-banner ${ok ? 'status-banner-success' : 'status-banner-danger'}`;
+                        statusDiv.textContent = `Last ping: ${lastPing} (${config.last_ping_status || 'unknown'})`;
+                        statusDiv.style.display = 'flex';
+                    } else {
+                        statusDiv.style.display = 'none';
+                    }
                 }
             } else if (response.status === 404) {
-                // No config exists yet, reset form
+                this.currentHealthcheckConfigId = null;
+                if (configIdInput) configIdInput.value = '';
                 document.querySelector('#healthcheck-url').value = '';
                 document.querySelector('#healthcheck-active').checked = true;
                 document.querySelector('#send-start-ping').checked = true;
@@ -5140,13 +5317,12 @@ class PixelProbeApp {
                 document.querySelector('#send-failure-ping').checked = true;
                 document.querySelector('#include-report-data').checked = true;
 
-                const deleteBtn = document.querySelector('#delete-healthcheck-btn');
                 if (deleteBtn) deleteBtn.style.display = 'none';
-
-                const statusDiv = document.querySelector('#healthcheck-status');
+                if (testBtn) testBtn.style.display = 'none';
                 if (statusDiv) statusDiv.style.display = 'none';
             }
         } catch (error) {
+            this.showNotification('Failed to load healthcheck configuration', 'error');
         }
     }
 
@@ -5171,7 +5347,6 @@ class PixelProbeApp {
         };
 
         try {
-            // Check if config exists
             const checkResponse = await fetch(`/api/healthcheck/schedule/${scheduleId}`);
             const method = checkResponse.ok ? 'PUT' : 'POST';
             const endpoint = checkResponse.ok ? `/api/healthcheck/${(await checkResponse.json()).id}` : '/api/healthcheck';
@@ -5185,6 +5360,7 @@ class PixelProbeApp {
             if (response.ok) {
                 this.showNotification('Healthcheck configuration saved', 'success');
                 this.closeModal('healthcheck-modal');
+                await this.loadSchedules();
             } else {
                 const error = await response.json();
                 throw new Error(error.error || 'Failed to save configuration');
@@ -5195,16 +5371,28 @@ class PixelProbeApp {
     }
 
     async deleteHealthcheckConfig(configId) {
-        if (!confirm('Delete this healthcheck configuration?')) return;
+        const resolvedId = configId
+            || this.currentHealthcheckConfigId
+            || document.querySelector('#healthcheck-config-id')?.value;
+        if (!resolvedId) return;
+
+        const confirmed = await this.showConfirmModal(
+            'Delete Healthcheck',
+            'Delete this healthcheck configuration?',
+            { confirmText: 'Delete', danger: true }
+        );
+        if (!confirmed) return;
 
         try {
-            const response = await fetch(`/api/healthcheck/${configId}`, {
+            const response = await fetch(`/api/healthcheck/${resolvedId}`, {
                 method: 'DELETE'
             });
 
             if (response.ok) {
+                this.currentHealthcheckConfigId = null;
                 this.showNotification('Healthcheck configuration deleted', 'success');
                 this.closeModal('healthcheck-modal');
+                await this.loadSchedules();
             } else {
                 throw new Error('Failed to delete configuration');
             }
@@ -5217,8 +5405,9 @@ class PixelProbeApp {
         const scheduleId = this.currentScheduleId;
         if (!scheduleId) return;
 
+        const testBtn = document.querySelector('#healthcheck-test-btn');
+        if (testBtn) testBtn.disabled = true;
         try {
-            // First check if config exists
             const checkResponse = await fetch(`/api/healthcheck/schedule/${scheduleId}`);
             if (!checkResponse.ok) {
                 this.showNotification('Save the configuration before testing.', 'warning');
@@ -5234,23 +5423,23 @@ class PixelProbeApp {
 
             if (result.success) {
                 this.showNotification('Test ping sent.', 'success');
-
-                // Reload config to show updated ping status
                 await this.loadHealthcheckConfig(scheduleId);
             } else {
                 this.showNotification(`Test ping failed: ${result.message}`, 'error');
             }
         } catch (error) {
             this.showNotification('Failed to send test ping', 'error');
+        } finally {
+            if (testBtn) testBtn.disabled = false;
         }
     }
 
-    // Exclusions Management
+    // Tunables Management
     async showTunables() {
         const modal = document.querySelector('#tunables-modal');
         if (!modal) return;
 
-        modal.style.display = 'block';
+        this.openModal(modal);
         await this.loadTunables();
     }
 
@@ -5266,8 +5455,13 @@ class PixelProbeApp {
             container.querySelectorAll('[data-tunable-reset]').forEach(button => {
                 button.addEventListener('click', () => this.resetTunable(button.dataset.tunableReset));
             });
-            container.querySelectorAll('[data-accept-bitrot]').forEach(button => {
-                button.addEventListener('click', () => this.acceptBitrot(Number(button.dataset.acceptBitrot)));
+            container.querySelectorAll('.tunable-switch input[type="checkbox"]').forEach(checkbox => {
+                checkbox.addEventListener('change', () => {
+                    const label = checkbox.closest('.tunable-switch');
+                    const stateText = label?.querySelector('span');
+                    if (stateText) stateText.textContent = checkbox.checked ? 'On' : 'Off';
+                    if (label) label.classList.toggle('is-on', checkbox.checked);
+                });
             });
             this.setTunablesStatus('');
         } catch (error) {
@@ -5301,7 +5495,7 @@ class PixelProbeApp {
             : `<button type="button" class="tunable-reset" title="Restore the default"
                    data-tunable-reset="${escapeAttribute(key)}">Reset</button>`;
         const control = setting.type === 'bool'
-            ? `<label class="tunable-switch">
+            ? `<label class="tunable-switch${setting.value ? ' is-on' : ''}">
                    <input type="checkbox" id="${id}" data-key="${escapeAttribute(key)}"
                           data-type="bool" ${setting.value ? 'checked' : ''}>
                    <span>${setting.value ? 'On' : 'Off'}</span>
@@ -5390,8 +5584,8 @@ class PixelProbeApp {
     async showExclusions() {
         const modal = document.querySelector('#exclusions-modal');
         if (!modal) return;
-        
-        modal.style.display = 'block';
+
+        this.openModal(modal);
         await this.loadExclusions();
     }
 
@@ -5425,9 +5619,11 @@ class PixelProbeApp {
             const label = document.createElement('span');
             label.textContent = value;
             const removeButton = document.createElement('button');
-            removeButton.className = 'btn btn-sm btn-danger';
+            removeButton.type = 'button';
+            removeButton.className = 'btn btn-sm btn-danger btn-icon-sq';
             removeButton.title = `Remove ${type}`;
-            removeButton.innerHTML = '<i class="fas fa-trash"></i>';
+            removeButton.setAttribute('aria-label', `Remove ${type} ${value}`);
+            removeButton.innerHTML = '<i class="fas fa-trash" aria-hidden="true"></i>';
             removeButton.addEventListener('click', () => this.removeExclusion(type, value));
             item.append(label, removeButton);
             container.appendChild(item);
@@ -5482,19 +5678,124 @@ class PixelProbeApp {
         }
     }
 
-    openModal(modalId) {
-        const modal = document.querySelector(`#${modalId}`);
-        if (modal) {
-            modal.style.display = 'block';
+    _resolveModalElement(modalOrId) {
+        if (!modalOrId) return null;
+        return typeof modalOrId === 'string' ? document.getElementById(modalOrId) : modalOrId;
+    }
+
+    _getFocusableElements(container) {
+        if (!container) return [];
+        const selector = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+        return Array.from(container.querySelectorAll(selector)).filter(el => {
+            if (el.hidden) return false;
+            return el.offsetParent !== null || getComputedStyle(el).display !== 'none';
+        });
+    }
+
+    openModal(modalOrId, options = {}) {
+        const modal = this._resolveModalElement(modalOrId);
+        if (!modal) return;
+
+        if (!this._openModals) this._openModals = [];
+        if (!this._modalMeta) this._modalMeta = new WeakMap();
+
+        const hasOpenBelow = this._openModals.some(m => m !== modal);
+        if (options.nested || hasOpenBelow) {
+            modal.classList.add('modal-nested');
+        }
+
+        const existingMeta = this._modalMeta.get(modal);
+        this._modalMeta.set(modal, {
+            opener: existingMeta?.opener || document.activeElement,
+            onClose: options.onClose || null,
+            removeOnClose: Boolean(options.removeOnClose)
+        });
+
+        this._openModals = this._openModals.filter(m => m !== modal);
+        this._openModals.push(modal);
+        modal.style.display = 'block';
+
+        if (window.innerWidth > 768) {
+            document.body.classList.add('modal-scroll-locked');
+        }
+
+        const focusables = this._getFocusableElements(modal);
+        const preferred = focusables.find(el => !el.classList.contains('modal-close')) || focusables[0];
+        if (preferred && typeof preferred.focus === 'function') {
+            preferred.focus();
         }
     }
 
-    closeModal(modalId) {
-        const modal = document.querySelector(`#${modalId}`);
-        if (modal) {
-            if (modalId === 'media-viewer-modal') this.previewRequestId = (this.previewRequestId || 0) + 1;
-            this.stopModalMedia(modal);
-            modal.style.display = 'none';
+    closeModal(modalOrId) {
+        const modal = this._resolveModalElement(modalOrId);
+        if (!modal) return;
+
+        if (modal.id === 'media-viewer-modal') this.previewRequestId = (this.previewRequestId || 0) + 1;
+        this.stopModalMedia(modal);
+        modal.style.display = 'none';
+        if (modal.id !== 'confirm-modal') {
+            modal.classList.remove('modal-nested');
+        }
+
+        if (this._openModals) {
+            this._openModals = this._openModals.filter(m => m !== modal);
+        }
+
+        const meta = this._modalMeta ? this._modalMeta.get(modal) : null;
+        if (this._modalMeta) this._modalMeta.delete(modal);
+
+        if (meta && typeof meta.onClose === 'function') {
+            meta.onClose();
+        }
+        if (meta && meta.removeOnClose && modal.isConnected) {
+            modal.remove();
+        }
+
+        if (!this._openModals || this._openModals.length === 0) {
+            document.body.classList.remove('modal-scroll-locked');
+        }
+
+        if (meta && meta.opener && meta.opener.isConnected && typeof meta.opener.focus === 'function') {
+            meta.opener.focus();
+        }
+    }
+
+    closeTopModal() {
+        if (!this._openModals || this._openModals.length === 0) return false;
+        const top = this._openModals[this._openModals.length - 1];
+        if (top.id === 'confirm-modal') {
+            this.hideConfirmModal(false);
+        } else {
+            this.closeModal(top);
+        }
+        return true;
+    }
+
+    handleGlobalKeydown(event) {
+        if (event.key === 'Escape') {
+            if (this.closeTopModal()) {
+                event.preventDefault();
+                return;
+            }
+            this.closeAllDropdowns();
+            if (this.sidebar && window.innerWidth <= 768 && this.sidebar.sidebar?.classList.contains('active')) {
+                this.sidebar.closeMobile();
+            }
+            return;
+        }
+        if (event.key === 'Tab' && this._openModals && this._openModals.length > 0) {
+            const top = this._openModals[this._openModals.length - 1];
+            const focusables = this._getFocusableElements(top);
+            if (focusables.length === 0) return;
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
         }
     }
 
@@ -5551,39 +5852,56 @@ document.addEventListener('DOMContentLoaded', () => {
     window.app.init();
     bindTemplateActions();
     
-    // Setup modal close buttons
+    // Unified modal close buttons and backdrop click routed through app.closeModal
     document.querySelectorAll('.modal-close').forEach(btn => {
         btn.addEventListener('click', function() {
-            this.closest('.modal').style.display = 'none';
-        });
-    });
-    
-    // Close modal when clicking outside
-    document.querySelectorAll('.modal').forEach(modal => {
-        modal.addEventListener('click', function(e) {
-            if (e.target === this) {
-                this.style.display = 'none';
+            const modal = this.closest('.modal');
+            if (!modal) return;
+            if (modal.id === 'confirm-modal') {
+                window.app.hideConfirmModal(false);
+            } else {
+                window.app.closeModal(modal);
             }
         });
     });
-    
+
+    document.querySelectorAll('.modal').forEach(modal => {
+        modal.addEventListener('click', function(e) {
+            if (e.target !== this) return;
+            if (this.id === 'confirm-modal') {
+                window.app.hideConfirmModal(false);
+            } else {
+                window.app.closeModal(this);
+            }
+        });
+    });
+
+    // Global Escape and modal Tab focus trap
+    document.addEventListener('keydown', (e) => {
+        if (window.app && typeof window.app.handleGlobalKeydown === 'function') {
+            window.app.handleGlobalKeydown(e);
+        }
+    });
+
     // Setup add schedule form
     const addScheduleForm = document.querySelector('#add-schedule-form');
     if (addScheduleForm) {
         addScheduleForm.addEventListener('submit', async (e) => {
             e.preventDefault();
-            
+            const submitBtn = addScheduleForm.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
+
             const scheduleType = document.querySelector('#schedule-type').value;
             let cronExpression = '';
-            
+
             if (scheduleType === 'cron') {
-                cronExpression = document.querySelector('#cron-expression').value;
+                cronExpression = document.querySelector('#cron-expression').value.trim();
             } else {
                 const value = document.querySelector('#interval-value').value;
                 const unit = document.querySelector('#interval-unit').value;
                 cronExpression = `interval:${unit}:${value}`;
             }
-            
+
             const name = document.querySelector('#schedule-name').value;
             const pathsText = document.querySelector('#schedule-paths').value;
             const scanPaths = pathsText.trim() ? pathsText.split('\n').filter(p => p.trim()) : [];
@@ -5604,7 +5922,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         time_budget_minutes: timeBudget
                     })
                 });
-                
+
                 if (response.ok) {
                     app.showNotification('Schedule created', 'success');
                     app.closeModal('add-schedule-modal');
@@ -5615,6 +5933,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             } catch (error) {
                 app.showNotification(error.message || 'Failed to create schedule', 'error');
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
             }
         });
     }

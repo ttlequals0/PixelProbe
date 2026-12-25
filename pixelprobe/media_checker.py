@@ -466,6 +466,9 @@ class PixelProbe:
                 from sqlalchemy.orm import sessionmaker
                 from sqlalchemy.pool import QueuePool, StaticPool
                 from pixelprobe.config import PG_SESSION_TZ_UTC
+                # SQLAlchemy 2.1 maps a bare postgresql:// URL to psycopg 3; this image ships psycopg2
+                if self.database_path.startswith('postgresql://'):
+                    self.database_path = self.database_path.replace('postgresql://', 'postgresql+psycopg2://', 1)
                 # Match driver-qualified URLs too (postgresql+psycopg2://...)
                 if self.database_path.startswith(('postgresql://', 'postgresql+')):
                     # QueuePool sized to the worker count: each scan thread checks out

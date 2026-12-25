@@ -4,6 +4,14 @@
 
 PixelProbe is a self-hosted media checker. It scans video, image, and audio libraries for corruption, keeps scan history, and rechecks stored files for content changes.
 
+<div align="center">
+  <img src="docs/screenshots/desktop-dark.png" alt="PixelProbe dashboard on desktop" width="800">
+  <br><br>
+  <img src="docs/screenshots/mobile-dark-dashboard.png" alt="PixelProbe dashboard on mobile" width="280">
+</div>
+
+More screenshots are in the [web interface guide](docs/web-interface.md).
+
 ## Contents
 
 - [Features](#features)

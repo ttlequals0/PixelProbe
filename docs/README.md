@@ -31,6 +31,7 @@ Full documentation for PixelProbe. Start with the [project README](../README.md)
 ### Developing PixelProbe
 
 - [Developer Guide](developer-guide.md) - local setup, code layout, conventions, contribution flow
+- [UI Contract](ui-contract.md) - theme tokens, WCAG contrast rules, responsive breakpoints, component and modal standards
 - [Database Schema](database-schema.md) - durable contracts, current security fields, indexes, and startup migration notes
 - [Testing Guide](testing-guide.md) - test layout, markers, fixtures, what CI actually runs
 - [Release Process](release-process.md) - version bump to deployed container, including the scripted GitHub release

@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.10.14] - 2026-12-25
+
+### Fixed
+
+- The duplicate "Match by" panel showed under every filter instead of only Duplicates. Its CSS set `display: flex`, which overrides the `hidden` attribute, so a global `[hidden]` rule now makes `hidden` always win.
+
+## [2.10.13] - 2026-12-25
+
+### Fixed
+
+- On phones the dashboard status filters (All through Duplicates) were cut off at the right edge and could not be scrolled. The filter row now scrolls sideways with the scrollbar hidden.
+
+## [2.10.12] - 2026-12-25
+
+### Added
+
+- UI contract in `docs/ui-contract.md` covering design tokens, WCAG AA contrast rules, keyboard and modal accessibility, responsive breakpoints, and frontend verification commands.
+- `static/js/theme_init.js` applies the saved theme or `prefers-color-scheme` before first paint, so dark mode no longer flashes on load. It runs without relaxing the CSP.
+- KPI stat cards are clickable and stay in sync with the filter pills. The results view has a search clear button and explicit empty and error states, and `/api-docs` has a back-to-dashboard top bar.
+
+### Changed
+
+- The dashboard, sidebar, login page, and modal dialogs are rebalanced for light and dark themes on desktop, tablet, and mobile. Colors use WCAG AA contrast tokens, and the KPI grid is 4x2 on desktop and 2x4 on mobile.
+- Desktop table actions sit in one compact row under sticky headers. On mobile the filter pills swipe horizontally, touch targets are 44px, log rows stack, and safe-area insets are handled on `.header`.
+- Dashboard and account modals share focus trapping, `Escape` dismissal, focus restoration, and nested stacking. The remaining native `alert()` and `confirm()` calls are replaced by `#confirm-modal` and toast notifications.
+- Database URLs are built as `postgresql+psycopg2://`. SQLAlchemy 2.1 maps a bare `postgresql://` URL to psycopg 3, which this image does not ship. A `DATABASE_URL` override that starts with `postgresql://` is rewritten to the psycopg2 driver at startup.
+- Gunicorn 27 rejects requests whose `Transfer-Encoding` does not end in `chunked`, and requests with a malformed `Content-Length`, whitespace before a header colon, or raw non-ASCII bytes in the path. Clients that send these must be fixed. `sendfile = False` in `gunicorn.conf.py` still applies.
+- Major Python runtime upgrades: gunicorn 27.0.1 (was 23.0.0), redis 8.2.1 (was 5.2.1), celery 5.7.0 (was 5.4.0), kombu 5.7.0 (was 5.6.2), SQLAlchemy 2.1.10 (was 2.0.59), bcrypt 5.1.0 (was 4.3.0), Flask-Limiter 4.1.1 (was 3.9.0), and reportlab 5.2.0 (was 4.2.5). Transitive amqp 5.4.2 and billiard 4.3.2 follow Celery 5.7.
+- Other Python runtime dependencies: APScheduler 3.11.4, Flask-CORS 6.0.5, Flask-WTF 1.3.0, psutil 7.2.2, psycopg2-binary 2.9.13, python-dotenv 1.2.4, PyYAML 6.0.5, requests 2.34.2, pillow-heif 1.9.0, pytz 2026.6.
+- Frontend build tooling: webpack 5.114.4, webpack-cli 8.0.0 (was 6.0.1), and jsdom 31.3.0 (was 30.1.3).
+
+### Fixed
+
+- Passwords longer than 72 bytes keep working after the bcrypt 5 upgrade. bcrypt 5 raises an error where bcrypt 4 silently used the first 72 bytes, which would have returned HTTP 500 on login and password change. PixelProbe now passes the first 72 bytes itself, so existing hashes still verify.
+- Clicking the icon in a sortable column header now sorts. Headers also sort from the keyboard (`Enter`/`Space`) and report `aria-sort`.
+- Schedule intervals are edited and saved in the canonical `interval:<unit>:<value>` format.
+- The Healthcheck delete and test buttons have their state wired, and delete resolves its ID.
+- Tunables `On`/`Off` switch labels update when toggled, and Scan Reports reloads when a filter changes.
+- Trends no longer carries shadowed duplicate code or sends an extra histogram request. Dynamic values in System Stats and Trends are escaped.
+- `changeCheckSelected` monitors progress under the `file-changes` key, and pagination controls are disabled when zero results match.
+
+### Security
+
+- Frontend build dependencies with advisories are updated: cross-spawn 7.1.2 (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f), terser 5.51.4, postcss-selector-parser 7.2.1 (GHSA-67xj-gfww-g738), parse5 8.1.1 (GHSA-wp8c-jm64-5g84), and semver 7.8.6.
+- domutils 4.1.2 and css-what 8.1.0 are forced through lockfile overrides. They clear six domutils advisories including GHSA-42h4-gpjh-8xhf and three css-what advisories including GHSA-4x64-245j-54h4. Like the packages above, they run only at build time and do not ship to the browser.
+- Pillow stays at 13.0.0. CVE-2026-137940 (ImageMath integer division and modulo hardware exception) covers every release through 13.0.0 and has no patched version. PixelProbe does not call `ImageMath`.
+- docutils 0.20.1 in `requirements-test.txt` (CVE-2026-144963, CVE-2026-144966, fixed in 0.23.1) is held because every Sphinx release caps docutils below 0.23. It is test and docs tooling and is not in the runtime image.
+
 ## [2.10.11] - 2026-11-04
 
 ### Fixed

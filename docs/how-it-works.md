@@ -725,9 +725,9 @@ The root [`docker-compose.yml`](../docker-compose.yml) is the supported deployme
 
 ### Backend
 - **Framework**: Flask 3.1.3
-- **Database**: SQLAlchemy 2.0.41 on PostgreSQL 18
-- **Task Queue**: Celery 5.4.0 on Valkey 9
-- **Scheduler**: APScheduler 3.11.0
+- **Database**: SQLAlchemy 2.1.10 on PostgreSQL 18
+- **Task Queue**: Celery 5.7.0 on Valkey 9
+- **Scheduler**: APScheduler 3.11.4
 - **Security**: Flask-Limiter, Flask-WTF, Flask-Login
 
 ### Scanner tools
