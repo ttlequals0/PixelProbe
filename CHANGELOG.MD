@@ -23,6 +23,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Clicking a sortable column header's icon now sorts reliably, with keyboard support (`Enter`/`Space`) and `aria-sort` state.
 - Fixed schedule interval editing and saving to use the canonical `interval:<unit>:<value>` format, wired Healthcheck delete and test button state and delete ID resolution, synced Tunables boolean `On`/`Off` switch labels on toggle, auto-reloaded Scan Reports on filter changes, removed shadowed duplicate Trends code and an extra histogram request, escaped dynamic values in System Stats and Trends, fixed `changeCheckSelected` progress monitoring key (`file-changes`), and disabled pagination controls when zero results match.
 
+### Security
+
+- Frontend build dependencies: cross-spawn 7.1.2 (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f), terser 5.51.4, postcss-selector-parser 7.2.1 (GHSA-67xj-gfww-g738), parse5 8.1.1 (GHSA-wp8c-jm64-5g84), semver 7.8.6, plus domutils 4.1.2 and css-what 8.1.0 via lockfile overrides (six domutils advisories including GHSA-42h4-gpjh-8xhf, three css-what advisories including GHSA-4x64-245j-54h4). Build-time only; nothing ships to the browser.
+- Pillow stays at 13.0.0. Advisory CVE-2026-137940 (ImageMath integer division and modulo hardware exception) covers every release through 13.0.0 and has no patched version. PixelProbe does not call `ImageMath`.
+- requirements-test.txt: docutils 0.20.1 (CVE-2026-144963, CVE-2026-144966, fixed in 0.23.1) is held because every Sphinx release caps docutils below 0.23. Test and docs tooling only; not in the runtime image.
+
+### Changed
+
+- Frontend build tooling: webpack 5.114.4 and jsdom 30.1.3.
+- Python runtime dependencies: APScheduler 3.11.4, Flask-CORS 6.0.5, Flask-WTF 1.3.0, psutil 7.2.2, psycopg2-binary 2.9.13, python-dotenv 1.2.4, PyYAML 6.0.5, requests 2.34.2, pillow-heif 1.9.0, pytz 2026.6, SQLAlchemy 2.0.59.
+
 ## [2.10.11] - 2026-11-04
 
 ### Fixed
