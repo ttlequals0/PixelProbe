@@ -515,6 +515,64 @@ class TestChunkOutcomeAndPolicy:
 
 class TestDiscoveryContainment:
 
+    def test_glob_exclusion_skips_matching_directories(self, tp, app, db, tmp_path):
+        with app.app_context():
+            keep = tmp_path / 'photo.jpg'
+            keep.write_bytes(b'photo')
+            metadata = tmp_path / 'album' / '@eaDir'
+            metadata.mkdir(parents=True)
+            (metadata / 'thumb.jpg').write_bytes(b'thumbnail')
+            db.session.add(ScanConfiguration(path=str(tmp_path), is_active=True))
+            state = _make_scan_state(db, 'glob-discovery', phase='discovering')
+            db.session.add(ScanRunRoot(
+                scan_id=state.scan_id, root_path=str(tmp_path),
+                resolved_path=str(tmp_path), status='dispatched'))
+            db.session.commit()
+
+            with patch.object(tp, 'dispatch_scan_task_intent', return_value=True):
+                result = tp.discover_directory_task.apply(
+                    args=(str(tmp_path), state.scan_id, ['*/@eaDir'])).get()
+
+            members = ScanRunFile.query.filter_by(scan_id=state.scan_id).all()
+            assert result['complete'] is True
+            assert {member.file_path for member in members} == {str(keep)}
+
+    def test_incomplete_root_scans_discovered_members(self, tp, app, db, tmp_path):
+        with app.app_context():
+            state = _make_scan_state(db, 'partial-discovery', phase='discovering')
+            root = ScanRunRoot(
+                scan_id=state.scan_id, root_path=str(tmp_path), status='incomplete',
+                error_message='Permission denied', discovered_count=1)
+            db.session.add(root)
+            db.session.commit()
+
+            with patch.object(tp, 'dispatch_scan_task_intent', return_value=True) as dispatch, \
+                 patch.object(tp, 'finalize_scan') as finalize:
+                tp._maybe_resume_after_discovery(state.scan_id)
+
+            state = ScanState.query.filter_by(scan_id=state.scan_id).one()
+            continuation = ScanTask.query.filter_by(
+                scan_id=state.scan_id, purpose='continuation').one()
+            assert state.phase == tp.SCAN_PHASES['ADDING']
+            assert root.status == 'incomplete'
+            dispatch.assert_called_once_with(continuation)
+            finalize.assert_not_called()
+
+    def test_unavailable_root_still_skips_scanning(self, tp, app, db, tmp_path):
+        with app.app_context():
+            state = _make_scan_state(db, 'unavailable-discovery', phase='discovering')
+            db.session.add(ScanRunRoot(
+                scan_id=state.scan_id, root_path=str(tmp_path), status='unavailable'))
+            db.session.commit()
+
+            with patch.object(tp, 'dispatch_scan_task_intent') as dispatch, \
+                 patch.object(tp, 'finalize_scan') as finalize:
+                tp._maybe_resume_after_discovery(state.scan_id)
+
+            finalize.assert_called_once()
+            dispatch.assert_not_called()
+            assert ScanTask.query.filter_by(scan_id=state.scan_id).count() == 0
+
     def test_required_mount_mismatch_rejects_discovery_root(self, tp, app, db, tmp_path):
         with app.app_context():
             db.session.add(ScanConfiguration(
@@ -540,7 +598,8 @@ class TestDiscoveryContainment:
                 resolved_path=str(target), status='dispatched'))
             db.session.commit()
 
-            with patch.object(tp, 'finalize_scan'):
+            with patch.object(tp, 'dispatch_scan_task_intent', return_value=True), \
+                 patch.object(tp, 'finalize_scan'):
                 result = tp.discover_directory_task.apply(
                     args=(str(requested), 'scan-symlink-root')).get()
 
