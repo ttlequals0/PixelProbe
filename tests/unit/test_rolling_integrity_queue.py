@@ -157,6 +157,18 @@ class TestQueueBounds:
 
         assert [entry['id'] for entry in batch] == [wanted]
 
+    def test_unscoped_integrity_queue_honors_glob_and_literal_path_exclusions(self, db):
+        wanted = seed(db, '/media/photo/album/episode.mkv', checked=None)
+        seed(db, '/media/photo/album/@eaDir/thumb.jpg', checked=None)
+        seed(db, '/media/photo/immich/thumbs/preview.jpg', checked=None)
+
+        batch = fetch_integrity_batch(
+            None, WATERMARK, set(), 10,
+            excluded_paths=['*/@eaDir', '/media/photo/immich/thumbs'],
+        )
+
+        assert [entry['id'] for entry in batch] == [wanted]
+
     def test_scan_roots_honor_extensions_and_filename_patterns(self, db):
         wanted = seed(db, '/media/a/kept.mkv', checked=None)
         seed(db, '/media/a/ignored.tmp', checked=None)

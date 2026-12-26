@@ -45,7 +45,7 @@ from pixelprobe.services.scan_engine import (
 from pixelprobe.services.scan_reporting import add_files_batch_to_db, seed_pending_run_members
 from pixelprobe.utils.helpers import (batch_process, env_int, classify_path_existence,
                                       PATH_ABSENT, PATH_EXISTS)
-from pixelprobe.utils.paths import is_path_under
+from pixelprobe.utils.paths import is_path_excluded, is_path_under
 from pixelprobe.utils.mounts import mount_matches_baseline
 from pixelprobe.utils.security import (
     PathTraversalError, get_allowed_scan_paths, resolve_authorized_media_file,
@@ -1017,7 +1017,7 @@ def discover_directory_task(self, directory: str, scan_id: str,
 
         for root, dirs, files in os.walk(directory, onerror=walk_error):
             dirs[:] = [d for d in dirs if not any(
-                is_path_under(os.path.join(root, d), exc) for exc in excluded_paths
+                is_path_excluded(os.path.join(root, d), exc) for exc in excluded_paths
             )]
 
             for file in files:
@@ -1112,11 +1112,14 @@ def _maybe_resume_after_discovery(scan_id):
     if not roots or any(root.status in ('pending', 'dispatched') for root in roots):
         db.session.commit()
         return
-    if any(root.status in ('unavailable', 'incomplete', 'error') for root in roots):
+    if any(root.status in ('unavailable', 'error') for root in roots):
         # Finalize through the immutable membership/report path so an
-        # incomplete root cannot bypass the transactional report/outbox.
+        # unavailable root cannot bypass the transactional report/outbox.
         finalize_scan(state)
         return
+    # A partially readable root still has useful discovered members to scan.
+    # The failed root status remains on the run, so finalization reports an
+    # error instead of claiming complete coverage.
     state.files_added = sum(root.discovered_count or 0 for root in roots)
     state.phase = SCAN_PHASES['ADDING']
     state.phase_number = 2

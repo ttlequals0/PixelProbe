@@ -356,7 +356,7 @@ A directory scan moves through the following steps:
 
 **Step 0: Validate, then claim the scan slot.** The API validates the requested directories first (`pixelprobe/api/scan_launch.py`); any failure after a claim must release it. `claim_scan_slot()` (`pixelprobe/services/scan_engine.py`) then atomically claims the single scan slot with a `SELECT ... FOR UPDATE NOWAIT` row lock on `ScanState`. If another scan is active, or the row lock cannot be acquired, the request returns HTTP 409. On success the orchestrator task is dispatched; if dispatch fails, the claim is released.
 
-**Step 1: Discovery** (phase `discovering`). The orchestrator launches ONE `discover_directory_task` per configured scan path. Each task walks its directory and bulk-inserts discovered media files as `pending` rows, returning counts only (never file lists). If any discovery task is incomplete, the scan aborts with an error rather than reporting a partial file set as complete.
+**Step 1: Discovery** (phase `discovering`). The orchestrator launches ONE `discover_directory_task` per configured scan path. Each task walks its directory and bulk-inserts discovered media files as `pending` rows, returning counts only (never file lists). If a root is partially readable, discovered members are still scanned, but the run finishes with an error to make incomplete coverage explicit. An unavailable or failed root still aborts scanning.
 
 **Step 2: Chunking** (phase `adding`). `build_scan_chunks()` divides all pending rows into disjoint path-range chunks. Chunk size adapts to scan size:
 

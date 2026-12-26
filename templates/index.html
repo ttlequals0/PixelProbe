@@ -819,11 +819,12 @@
                 <div class="exclusions-section">
                     <h4>Excluded Paths</h4>
                     <div class="exclusion-input-group">
-                        <input type="text" id="new-excluded-path" class="form-control" aria-label="Excluded path" placeholder="/media/temp">
+                        <input type="text" id="new-excluded-path" class="form-control" aria-label="Excluded path" aria-describedby="excluded-path-help" placeholder="/media/temp">
                         <button type="button" class="btn btn-primary btn-sm" data-action="addExclusion" data-action-arg="path">
                             <i class="fas fa-plus" aria-hidden="true"></i> Add
                         </button>
                     </div>
+                    <small class="form-text" id="excluded-path-help">Use container paths; * and ? match directories (for example, */@eaDir) and everything below them.</small>
                     <div id="excluded-paths-list" class="exclusion-list">
                         <div class="loading">Loading...</div>
                     </div>
