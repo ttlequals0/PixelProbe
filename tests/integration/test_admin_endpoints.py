@@ -255,6 +255,50 @@ class TestExclusionEndpoints:
             assert exclusion is not None
             assert exclusion.is_active is True
     
+    def test_add_glob_path_exclusion_with_literal_segment(self, authenticated_client, db, app):
+        with app.app_context():
+            response = authenticated_client.post('/api/exclusions/path',
+                json={'item': '*/@eaDir'})
+            assert response.status_code == 200
+
+    def test_add_overbroad_glob_path_exclusion_rejected(self, authenticated_client, db, app):
+        from pixelprobe.models import Exclusion
+        with app.app_context():
+            for value in ('*', '/*', '*/*', '?', './*'):
+                response = authenticated_client.post('/api/exclusions/path',
+                    json={'item': value})
+                assert response.status_code == 400, value
+                assert 'literal' in response.get_json()['error']
+            assert Exclusion.query.filter_by(exclusion_type='path').count() == 0
+
+    def test_overbroad_glob_allowed_for_other_exclusion_types(self, authenticated_client, db, app):
+        with app.app_context():
+            response = authenticated_client.post('/api/exclusions/filename_pattern',
+                json={'item': '*'})
+            assert response.status_code == 200
+
+    def test_put_overbroad_glob_rejected_before_any_write(self, authenticated_client, db, app):
+        from pixelprobe.models import Exclusion
+        with app.app_context():
+            db.session.add(Exclusion(exclusion_type='path', value='/keep', is_active=True))
+            db.session.commit()
+            response = authenticated_client.put('/api/exclusions',
+                json={'paths': ['/ok', '*/*'], 'extensions': ['.tmp']})
+            assert response.status_code == 400
+            assert 'literal' in response.get_json()['error']
+            assert Exclusion.query.filter_by(
+                exclusion_type='path', value='/keep').one().is_active is True
+            assert Exclusion.query.filter_by(exclusion_type='path', value='/ok').count() == 0
+            assert Exclusion.query.filter_by(exclusion_type='extension').count() == 0
+
+    def test_put_accepts_glob_with_literal_segment(self, authenticated_client, db, app):
+        from pixelprobe.models import Exclusion
+        with app.app_context():
+            response = authenticated_client.put('/api/exclusions',
+                json={'paths': ['*/@eaDir', '/media/*']})
+            assert response.status_code == 200
+            assert Exclusion.query.filter_by(exclusion_type='path', is_active=True).count() == 2
+
     def test_add_extension_exclusion(self, authenticated_client, db, app):
         """Test adding an extension exclusion"""
         from pixelprobe.models import Exclusion

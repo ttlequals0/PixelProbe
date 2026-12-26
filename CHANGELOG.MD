@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.10.15] - 2026-12-26
+
+### Added
+
+- Path exclusions accept `*` and `?` globs, such as `*/@eaDir`. A match excludes the directory and everything below it. `*` also matches across `/`. Contributed in #96.
+- The API rejects a glob path exclusion with no literal path segment (`*`, `/*`, `*/*`, `?`, `./*`) with HTTP 400. This applies to `POST /api/exclusions/path` and `PUT /api/exclusions`; a rejected `PUT` writes nothing.
+
+### Changed
+
+- Full-library integrity checks now honor active exclusions.
+- A root whose only discovery errors are permission errors on subdirectories gets the new status `partial`. Its readable files are still scanned and the run ends as an error. Other discovery failures (a non-permission read error, a timeout, an unreadable root, or a rejected root) mark the root `incomplete` and abort the scan, as before.
+- An existing literal path exclusion that contains `*` or `?` is now read as a glob.
+- Celery task priorities are set in `task_routes`. The per-task `priority` attribute is deprecated in Celery 5.7 and logged a warning. Tasks sent by name, such as the daily retention cleanup, now get their route priority too.
+
+### Fixed
+
+- The Exclusions dialog shows the server's reason when adding an exclusion fails.
+
 ## [2.10.14] - 2026-12-25
 
 ### Fixed

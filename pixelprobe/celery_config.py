@@ -79,7 +79,14 @@ def create_celery(app=None):
         
         # Task routing and reliability
         'task_routes': {
-            'pixelprobe.tasks.*': {'queue': 'pixelprobe'},
+            'pixelprobe.tasks.*': {'queue': 'pixelprobe', 'priority': 5},
+            'pixelprobe.tasks_parallel.*': {'queue': 'pixelprobe', 'priority': 5},
+            # Exact names beat the glob; priority via routes (task attr is deprecated)
+            'pixelprobe.tasks.scan_media_task': {'queue': 'pixelprobe', 'priority': 3},
+            'pixelprobe.tasks.scan_files_task': {'queue': 'pixelprobe', 'priority': 3},
+            'pixelprobe.tasks.check_file_exists_task': {'queue': 'pixelprobe', 'priority': 6},
+            'pixelprobe.tasks.calculate_file_hash_task': {'queue': 'pixelprobe', 'priority': 7},
+            'pixelprobe.tasks.run_retention_cleanup': {'queue': 'pixelprobe', 'priority': 9},
         },
         'task_default_queue': 'pixelprobe',
         'task_default_exchange': 'pixelprobe',
@@ -142,7 +149,8 @@ def create_celery(app=None):
         # Priority levels: 0-2 (urgent), 3-5 (normal/high), 6-8 (background), 9 (lowest)
         # Scan tasks use priority 3 (high)
         # Maintenance tasks (file changes, cleanup) use priority 7 (background)
-        'task_default_priority': 5,  # Default for tasks without explicit priority
+        # Priorities live in task_routes above (default 5). Do not set task_default_priority:
+        # it becomes a task attribute and overrides the route priority.
         
         # Connection retry settings (Celery 6.0 compatibility)
         'broker_connection_retry_on_startup': True,  # Fix deprecation warning

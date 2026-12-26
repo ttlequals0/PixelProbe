@@ -755,6 +755,24 @@ async function verifyViewer() {
     '#excluded-extensions-list').innerHTML, extensionListBeforeFailure);
   assert.equal(componentWindow.document.querySelector(
     '.notification-error').textContent, 'Failed to load exclusions');
+  componentWindow.document.querySelectorAll('.notification').forEach(n => n.remove());
+  componentWindow.document.body.insertAdjacentHTML('beforeend',
+    '<input id="new-excluded-path" value="*/*">');
+  componentWindow.fetch = async () => ({
+    ok: false, status: 400, json: async () => ({ error: 'Glob needs a literal segment' }),
+  });
+  await componentApp.addExclusion('path');
+  assert.equal(componentWindow.document.querySelector('.notification-error').textContent,
+    'Glob needs a literal segment');
+  componentWindow.document.querySelectorAll('.notification').forEach(n => n.remove());
+  componentWindow.fetch = async () => ({
+    ok: false, status: 502, json: async () => { throw new Error('not json'); },
+  });
+  await componentApp.addExclusion('path');
+  assert.equal(componentWindow.document.querySelector('.notification-error').textContent,
+    'Failed to add exclusion');
+  componentWindow.document.querySelectorAll('.notification').forEach(n => n.remove());
+  componentWindow.document.querySelector('#new-excluded-path').remove();
   componentApp.showNotification(payload, 'warning');
   assert.equal(componentWindow.document.querySelector('.notification-warning').textContent, payload);
   const confirmation = componentApp.showConfirmModal(payload, payload);

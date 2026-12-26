@@ -5650,7 +5650,14 @@ class PixelProbeApp {
                 await this.loadExclusions();
                 this.showNotification(`${type === 'path' ? 'Path' : 'Extension'} excluded`, 'success');
             } else {
-                throw new Error('Failed to add exclusion');
+                let data = null;
+                try {
+                    data = await response.json();
+                } catch (parseError) {
+                    // Non-JSON error body
+                }
+                const reason = data && typeof data.error === 'string' && data.error ? data.error : '';
+                this.showNotification(reason || 'Failed to add exclusion', 'error');
             }
         } catch (error) {
             this.showNotification('Failed to add exclusion', 'error');

@@ -817,7 +817,7 @@ ls -la /path/to/media
 # Files should be readable by the configured PUID and PGID
 ```
 
-If discovery logs a permission error, the affected root is marked incomplete. PixelProbe still scans members it discovered, but reports the run as an error so incomplete coverage is visible. Grant the worker access to the media tree or exclude the inaccessible path from the scan configuration.
+If discovery logs a permission error on a subdirectory, the root is marked `partial`. PixelProbe still scans the members it found, but reports the run as an error so the coverage gap is visible. If the root itself cannot be read, or discovery fails for another reason, the scan aborts. Grant the worker access to the media tree or exclude the inaccessible path from the scan configuration.
 
 3. **Fix ownership if needed:**
 ```bash

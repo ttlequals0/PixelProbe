@@ -1,6 +1,7 @@
 """Unit tests for the chunk-distributed scan engine (tasks_parallel)"""
 
 import json
+import os
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -537,11 +538,11 @@ class TestDiscoveryContainment:
             assert result['complete'] is True
             assert {member.file_path for member in members} == {str(keep)}
 
-    def test_incomplete_root_scans_discovered_members(self, tp, app, db, tmp_path):
+    def test_partial_root_scans_discovered_members(self, tp, app, db, tmp_path):
         with app.app_context():
             state = _make_scan_state(db, 'partial-discovery', phase='discovering')
             root = ScanRunRoot(
-                scan_id=state.scan_id, root_path=str(tmp_path), status='incomplete',
+                scan_id=state.scan_id, root_path=str(tmp_path), status='partial',
                 error_message='Permission denied', discovered_count=1)
             db.session.add(root)
             db.session.commit()
@@ -554,9 +555,73 @@ class TestDiscoveryContainment:
             continuation = ScanTask.query.filter_by(
                 scan_id=state.scan_id, purpose='continuation').one()
             assert state.phase == tp.SCAN_PHASES['ADDING']
-            assert root.status == 'incomplete'
+            assert root.status == 'partial'
             dispatch.assert_called_once_with(continuation)
             finalize.assert_not_called()
+
+    def test_incomplete_root_finalizes_without_scanning(self, tp, app, db, tmp_path):
+        with app.app_context():
+            state = _make_scan_state(db, 'incomplete-discovery', phase='discovering')
+            db.session.add(ScanRunRoot(
+                scan_id=state.scan_id, root_path=str(tmp_path), status='incomplete',
+                error_message='soft_time_limit', discovered_count=1))
+            db.session.commit()
+
+            with patch.object(tp, 'dispatch_scan_task_intent') as dispatch, \
+                 patch.object(tp, 'finalize_scan') as finalize:
+                tp._maybe_resume_after_discovery(state.scan_id)
+
+            finalize.assert_called_once()
+            dispatch.assert_not_called()
+            assert ScanTask.query.filter_by(scan_id=state.scan_id).count() == 0
+
+    def _discover_with_walk_error(self, tp, db, tmp_path, scan_id, make_exc):
+        (tmp_path / 'photo.jpg').write_bytes(b'photo')
+        db.session.add(ScanConfiguration(path=str(tmp_path), is_active=True))
+        state = _make_scan_state(db, scan_id, phase='discovering')
+        db.session.add(ScanRunRoot(
+            scan_id=state.scan_id, root_path=str(tmp_path),
+            resolved_path=str(tmp_path), status='dispatched'))
+        db.session.commit()
+        real_walk = os.walk
+
+        def fake_walk(top, onerror=None, **kwargs):
+            onerror(make_exc())
+            return real_walk(top, onerror=onerror, **kwargs)
+
+        with patch.object(tp.os, 'walk', fake_walk), \
+             patch.object(tp, 'dispatch_scan_task_intent', return_value=True), \
+             patch.object(tp, 'finalize_scan'):
+            tp.discover_directory_task.apply(args=(str(tmp_path), scan_id)).get()
+        root = ScanRunRoot.query.filter_by(scan_id=scan_id).one()
+        members = ScanRunFile.query.filter_by(scan_id=scan_id).all()
+        return root, members
+
+    def test_subdirectory_permission_error_marks_root_partial(self, tp, app, db, tmp_path):
+        with app.app_context():
+            denied = str(tmp_path / 'locked')
+            root, members = self._discover_with_walk_error(
+                tp, db, tmp_path, 'perm-discovery',
+                lambda: PermissionError(13, 'Permission denied', denied))
+            assert root.status == 'partial'
+            assert 'Permission denied' in root.error_message
+            assert {m.file_path for m in members} == {str(tmp_path / 'photo.jpg')}
+
+    def test_root_permission_error_marks_root_incomplete(self, tp, app, db, tmp_path):
+        with app.app_context():
+            root, _ = self._discover_with_walk_error(
+                tp, db, tmp_path, 'perm-root-discovery',
+                lambda: PermissionError(13, 'Permission denied', str(tmp_path)))
+            assert root.status == 'incomplete'
+
+    def test_non_permission_oserror_marks_root_incomplete(self, tp, app, db, tmp_path):
+        with app.app_context():
+            io_failed = str(tmp_path / 'broken')
+            root, members = self._discover_with_walk_error(
+                tp, db, tmp_path, 'oserror-discovery',
+                lambda: OSError(5, 'Input/output error', io_failed))
+            assert root.status == 'incomplete'
+            assert {m.file_path for m in members} == {str(tmp_path / 'photo.jpg')}
 
     def test_unavailable_root_still_skips_scanning(self, tp, app, db, tmp_path):
         with app.app_context():
@@ -598,8 +663,7 @@ class TestDiscoveryContainment:
                 resolved_path=str(target), status='dispatched'))
             db.session.commit()
 
-            with patch.object(tp, 'dispatch_scan_task_intent', return_value=True), \
-                 patch.object(tp, 'finalize_scan'):
+            with patch.object(tp, 'finalize_scan'):
                 result = tp.discover_directory_task.apply(
                     args=(str(requested), 'scan-symlink-root')).get()
 
