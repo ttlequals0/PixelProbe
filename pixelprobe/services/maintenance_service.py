@@ -29,7 +29,7 @@ from pixelprobe.utils.helpers import (ProgressTracker, env_int, env_float,
                                       PATH_ABSENT, PATH_UNKNOWN)
 from pixelprobe.utils.integrity import adopt_bitrot_baseline
 from pixelprobe.constants import CONFIG_LOG_RETENTION_DAYS
-from pixelprobe.utils.paths import is_path_under, like_prefix
+from pixelprobe.utils.paths import is_path_excluded, is_path_under, like_prefix
 from pixelprobe.utils.mounts import mount_matches_baseline
 from pixelprobe.utils.security import PathTraversalError, get_allowed_scan_paths, validate_directory_path
 from pixelprobe.progress_utils import (
@@ -222,6 +222,35 @@ def _path_scope_conditions(scan_roots):
             for root in scan_roots]
 
 
+def _path_exclusion_conditions(excluded_paths):
+    """SQL conditions for literal excluded directories and * / ? path globs."""
+    conditions = []
+    for excluded_path in excluded_paths:
+        if '*' not in excluded_path and '?' not in excluded_path:
+            conditions.append(or_(
+                ScanResult.file_path == excluded_path,
+                ScanResult.file_path.like(like_prefix(excluded_path), escape='\\'),
+            ))
+            continue
+
+        pieces = []
+        for character in excluded_path:
+            if character == '*':
+                pieces.append('%')
+            elif character == '?':
+                pieces.append('_')
+            elif character in ('%', '_', '\\'):
+                pieces.append('\\' + character)
+            else:
+                pieces.append(character)
+        like_pattern = ''.join(pieces)
+        conditions.append(or_(
+            ScanResult.file_path.like(like_pattern, escape='\\'),
+            ScanResult.file_path.like(like_pattern.rstrip('/') + '/%', escape='\\'),
+        ))
+    return conditions
+
+
 def _filename_pattern_like(pattern):
     """Translate the portable fnmatch subset used for excluded filenames."""
     pieces = []
@@ -250,12 +279,18 @@ def validate_maintenance_scan_roots(scan_roots):
         if not isinstance(root, str):
             raise ValueError('scan_roots must contain only directory paths')
         canonical = validate_directory_path(root)
-        if any(is_path_under(canonical, os.path.realpath(os.path.abspath(excluded)))
+        if any(is_path_excluded(canonical, _normalize_excluded_path(excluded))
                for excluded in excluded_paths):
             raise PathTraversalError(f'Scan root is excluded: {root}')
         if canonical not in validated_roots:
             validated_roots.append(canonical)
     return validated_roots
+
+
+def _normalize_excluded_path(path):
+    if '*' in path or '?' in path:
+        return path
+    return os.path.realpath(os.path.abspath(path))
 
 
 def required_mounts_available(paths=None):
@@ -279,14 +314,13 @@ def _apply_maintenance_scope(query, file_paths=None, scan_roots=None,
     """Apply exact-file or directory-root scope without sibling overmatching."""
     if file_paths:
         return query.filter(ScanResult.file_path.in_(file_paths))
-    if scan_roots is None:
-        return query
-    if not scan_roots:
-        return query.filter(false())
 
-    query = query.filter(or_(*_path_scope_conditions(scan_roots)))
+    if scan_roots is not None:
+        if not scan_roots:
+            return query.filter(false())
+        query = query.filter(or_(*_path_scope_conditions(scan_roots)))
     if excluded_paths:
-        query = query.filter(~or_(*_path_scope_conditions(excluded_paths)))
+        query = query.filter(~or_(*_path_exclusion_conditions(excluded_paths)))
     if excluded_extensions:
         for extension in excluded_extensions:
             escaped_extension = (extension.lower().replace('\\', '\\\\')
@@ -649,7 +683,7 @@ class MaintenanceService:
             excluded_paths = excluded_extensions = excluded_patterns = None
             if scan_roots is not None:
                 paths, excluded_extensions, excluded_patterns = load_exclusions_with_patterns()
-                excluded_paths = [os.path.realpath(os.path.abspath(path)) for path in paths]
+                excluded_paths = [_normalize_excluded_path(path) for path in paths]
             scoped_query = _apply_maintenance_scope(
                 ScanResult.query, file_paths=file_paths, scan_roots=scan_roots,
                 excluded_paths=excluded_paths, excluded_extensions=excluded_extensions,
@@ -1397,9 +1431,8 @@ class MaintenanceService:
             file_changes_record.integrity_unavailable = 0
 
             excluded_paths = excluded_extensions = excluded_patterns = None
-            if scan_roots is not None:
-                paths, excluded_extensions, excluded_patterns = load_exclusions_with_patterns()
-                excluded_paths = [os.path.realpath(os.path.abspath(path)) for path in paths]
+            paths, excluded_extensions, excluded_patterns = load_exclusions_with_patterns()
+            excluded_paths = [_normalize_excluded_path(path) for path in paths]
             scoped_query = _apply_maintenance_scope(
                 ScanResult.query, file_paths=file_paths, scan_roots=scan_roots,
                 excluded_paths=excluded_paths, excluded_extensions=excluded_extensions,

@@ -31,7 +31,7 @@ from pixelprobe.utils.security import (
 )
 from pixelprobe.utils.helpers import env_int, env_float
 from pixelprobe.utils.integrity import apply_scan_baseline
-from pixelprobe.utils.paths import is_path_under
+from pixelprobe.utils.paths import is_path_excluded, is_path_under
 from pixelprobe.services.settings_service import scanner_setting
 from pixelprobe.utils.overrides import retire_stale_override
 
@@ -784,7 +784,7 @@ class PixelProbe:
                         
                         if entry.is_dir(follow_symlinks=False):
                             # Skip excluded directories
-                            if not any(is_path_under(full_path, exc) for exc in self.excluded_paths):
+                            if not any(is_path_excluded(full_path, exc) for exc in self.excluded_paths):
                                 # Recursively scan subdirectory
                                 scan_directory(full_path)
                         elif entry.is_file(follow_symlinks=False):
@@ -830,7 +830,7 @@ class PixelProbe:
             
         # Check if path is excluded
         for excluded_path in self.excluded_paths:
-            if is_path_under(file_path, excluded_path):
+            if is_path_excluded(file_path, excluded_path):
                 return False
         
         # Check if filename matches exclusion patterns
@@ -1278,7 +1278,7 @@ class PixelProbe:
             extension = Path(file_path).suffix.lower()
             filename = os.path.basename(file_path)
             if (extension in self.excluded_extensions
-                    or any(is_path_under(file_path, path) for path in self.excluded_paths)
+                    or any(is_path_excluded(file_path, path) for path in self.excluded_paths)
                     or any(fnmatch.fnmatch(filename, pattern)
                            for pattern in self.excluded_patterns)):
                 return {'file_path': file_path, 'outcome': 'excluded', 'excluded': True}

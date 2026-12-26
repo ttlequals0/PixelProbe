@@ -1,6 +1,8 @@
 """Path-boundary-safe prefix matching. Bare startswith/LIKE 'dir%' over-match
 siblings: '/media/movies2' starts with '/media/movies'."""
 import os
+import re
+from functools import lru_cache
 
 
 def is_path_under(path, prefix):
@@ -11,6 +13,36 @@ def is_path_under(path, prefix):
     if prefix == os.sep:
         return path.startswith(os.sep)
     return path == prefix or path.startswith(prefix + os.sep)
+
+
+def is_path_excluded(path, exclusion):
+    """Match a literal excluded directory or a glob against any path ancestor."""
+    if not path or not exclusion:
+        return False
+    if '*' not in exclusion and '?' not in exclusion:
+        return is_path_under(path, exclusion)
+
+    candidate = os.path.normpath(path)
+    pattern = os.path.normpath(exclusion)
+    matcher = _path_glob_regex(pattern)
+    while True:
+        if matcher.fullmatch(candidate):
+            return True
+        parent = os.path.dirname(candidate)
+        if parent == candidate:
+            return False
+        candidate = parent
+
+
+@lru_cache(maxsize=256)
+def _path_glob_regex(pattern):
+    expression = ''.join(
+        '.*' if character == '*' else
+        '.' if character == '?' else
+        re.escape(character)
+        for character in pattern
+    )
+    return re.compile(expression)
 
 
 def like_prefix(directory_path):

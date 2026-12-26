@@ -10,7 +10,7 @@ from pixelprobe.models import (db, ScanSchedule, ScanResult, ScanState, ScanChun
 from pixelprobe.constants import SCAN_PHASES, TERMINAL_SCAN_PHASES
 from pixelprobe.services.scan_engine import maybe_finalize_scan
 from pixelprobe.utils.cron import crontab_trigger
-from pixelprobe.utils.paths import is_path_under
+from pixelprobe.utils.paths import is_path_excluded, is_path_under
 from sqlalchemy import and_, or_, text
 import threading
 import requests
@@ -209,7 +209,7 @@ class MediaScheduler:
         """Filter out excluded paths and return the remaining ones."""
         return [
             p.strip() for p in scan_paths
-            if not any(is_path_under(p.strip(), exc) for exc in self.excluded_paths)
+            if not any(is_path_excluded(p.strip(), exc) for exc in self.excluded_paths)
         ]
 
     def _execute_scan_request(self, endpoint, payload, scan_label, timeout=30):
@@ -837,7 +837,7 @@ class MediaScheduler:
         
     def is_path_excluded(self, path: str) -> bool:
         """Check if a path should be excluded from scanning"""
-        return any(is_path_under(path, exc) for exc in self.excluded_paths)
+        return any(is_path_excluded(path, exc) for exc in self.excluded_paths)
         
     def is_extension_excluded(self, filename: str) -> bool:
         """Check if a file extension should be excluded from scanning"""

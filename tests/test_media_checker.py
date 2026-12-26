@@ -58,6 +58,7 @@ class TestMediaChecker:
     @pytest.mark.parametrize(('file_path', 'policy'), [
         ('/library/secret.private', {'excluded_patterns': ['*.private']}),
         ('/library/tmp/movie.mkv', {'excluded_paths': ['/library/tmp']}),
+        ('/library/album/@eaDir/thumb.jpg', {'excluded_paths': ['*/@eaDir']}),
         ('/library/movie.tmp', {'excluded_extensions': ['.tmp']}),
     ])
     def test_scan_file_exclusion_returns_before_open_or_cache(

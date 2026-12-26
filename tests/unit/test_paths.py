@@ -1,6 +1,6 @@
 """Unit tests for path-boundary-safe prefix helpers"""
 
-from pixelprobe.utils.paths import is_path_under, like_prefix
+from pixelprobe.utils.paths import is_path_excluded, is_path_under, like_prefix
 
 
 class TestIsPathUnder:
@@ -49,3 +49,20 @@ class TestLikePrefix:
         pattern = like_prefix('/media/a')
         assert pattern == '/media/a/%'
         assert not '/media/abc/file'.startswith(pattern[:-1])
+
+
+class TestIsPathExcluded:
+
+    def test_glob_excludes_matching_directory_and_descendants(self):
+        assert is_path_excluded('/media/photo/album/@eaDir', '*/@eaDir')
+        assert is_path_excluded('/media/photo/album/@eaDir/thumb.jpg', '*/@eaDir')
+
+    def test_glob_does_not_exclude_parent_or_other_directories(self):
+        assert not is_path_excluded('/media/photo/album', '*/@eaDir')
+        assert not is_path_excluded('/media/photo/album/thumb.jpg', '*/@eaDir')
+
+    def test_literal_exclusion_remains_boundary_safe(self):
+        assert is_path_excluded('/media/photo/immich/thumbs/a.jpg',
+                                '/media/photo/immich/thumbs')
+        assert not is_path_excluded('/media/photo/immich/thumbstack/a.jpg',
+                                    '/media/photo/immich/thumbs')
