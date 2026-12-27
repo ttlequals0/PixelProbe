@@ -940,6 +940,8 @@ def discover_directory_task(self, directory: str, scan_id: str,
     Returns counts only (never file lists -- 1M+ paths through the result
     backend would exhaust Redis). complete=False means truncated; the
     orchestrator aborts rather than report a partial scan as complete.
+    Root status: completed; partial (only subdirectory PermissionErrors, the
+    scan continues but ends as an error); incomplete (anything else, aborts).
     """
     logger.info(f"Worker {self.request.id} discovering files in {directory}")
     if not _mark_task_running(scan_id, self.request.id):
@@ -985,6 +987,7 @@ def discover_directory_task(self, directory: str, scan_id: str,
     buffer = []
     complete = True
     error = None
+    only_unreadable_subdirs = True
 
     def flush():
         nonlocal files_inserted
@@ -1010,9 +1013,13 @@ def discover_directory_task(self, directory: str, scan_id: str,
                                      scan_id, f'discovery:{directory}')
     try:
         def walk_error(exc):
-            nonlocal complete, error
+            nonlocal complete, error, only_unreadable_subdirs
             complete = False
             error = str(exc)
+            failed = getattr(exc, 'filename', None)
+            if not (isinstance(exc, PermissionError) and failed
+                    and os.path.normpath(failed) != requested_root):
+                only_unreadable_subdirs = False
             logger.error(f"Discovery cannot read {getattr(exc, 'filename', directory)}: {exc}")
 
         for root, dirs, files in os.walk(directory, onerror=walk_error):
@@ -1053,11 +1060,13 @@ def discover_directory_task(self, directory: str, scan_id: str,
                        f"({DISCOVERY_TASK_TIMEOUT_SECS}s limit; raise DISCOVERY_TASK_TIMEOUT_SECS)")
         complete = False
         error = 'soft_time_limit'
+        only_unreadable_subdirs = False
     except Exception as e:
         logger.error(f"Error during directory walk of {directory}: {e}")
         db.session.rollback()
         complete = False
         error = str(e)
+        only_unreadable_subdirs = False
     finally:
         hb_stop.set()
 
@@ -1066,7 +1075,12 @@ def discover_directory_task(self, directory: str, scan_id: str,
                 f"in {elapsed:.1f}s (complete={complete})")
     root_record = ScanRunRoot.query.filter_by(scan_id=scan_id, root_path=directory).first()
     if root_record:
-        root_record.status = 'completed' if complete else 'incomplete'
+        if complete:
+            root_record.status = 'completed'
+        elif only_unreadable_subdirs:
+            root_record.status = 'partial'
+        else:
+            root_record.status = 'incomplete'
         root_record.error_message = error
         root_record.discovered_count = files_inserted
         root_record.completed_at = datetime.now(timezone.utc)
@@ -1112,14 +1126,13 @@ def _maybe_resume_after_discovery(scan_id):
     if not roots or any(root.status in ('pending', 'dispatched') for root in roots):
         db.session.commit()
         return
-    if any(root.status in ('unavailable', 'error') for root in roots):
-        # Finalize through the immutable membership/report path so an
-        # unavailable root cannot bypass the transactional report/outbox.
+    if any(root.status in ('unavailable', 'incomplete', 'error') for root in roots):
+        # Finalize through the immutable membership/report path so a failed
+        # root cannot bypass the transactional report/outbox.
         finalize_scan(state)
         return
-    # A partially readable root still has useful discovered members to scan.
-    # The failed root status remains on the run, so finalization reports an
-    # error instead of claiming complete coverage.
+    # 'partial' roots (unreadable subdirectories only) still scan what was
+    # found; the non-completed status makes finalization report an error.
     state.files_added = sum(root.discovered_count or 0 for root in roots)
     state.phase = SCAN_PHASES['ADDING']
     state.phase_number = 2

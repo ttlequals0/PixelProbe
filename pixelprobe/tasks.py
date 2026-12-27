@@ -38,8 +38,7 @@ def deliver_scan_notification_outbox(self, outbox_id):
 
 
 @celery_app.task(bind=True, max_retries=3, default_retry_delay=60,
-                 soft_time_limit=None, time_limit=None,  # No timeout for scan tasks
-                 priority=3)  # High priority - scans take precedence over maintenance
+                 soft_time_limit=None, time_limit=None)  # No timeout for scan tasks
 def scan_media_task(self, scan_id, paths, scan_type='full', force_rescan=False):
     """
     Main media scanning task
@@ -248,8 +247,7 @@ def scan_media_task(self, scan_id, paths, scan_type='full', force_rescan=False):
 
 
 @celery_app.task(bind=True, max_retries=2,
-                 soft_time_limit=None, time_limit=None,  # No timeout for file scan tasks
-                 priority=3)  # High priority - scans take precedence over maintenance
+                 soft_time_limit=None, time_limit=None)  # No timeout for file scan tasks
 def scan_files_task(self, scan_id, file_paths, force_rescan=False, num_workers=None):
     """
     Background task for scanning specific files
@@ -388,8 +386,7 @@ def health_check_task():
 
 
 @celery_app.task(bind=True, max_retries=1,
-                 soft_time_limit=5, time_limit=10,  # Fast operation - just check existence
-                 priority=6)  # Higher priority than hash calc - cleanup tasks are quick
+                 soft_time_limit=5, time_limit=10)  # Fast operation - just check existence
 def check_file_exists_task(self, file_id, file_path):
     """
     Check if a file exists on disk (for orphan cleanup)
@@ -424,8 +421,7 @@ def check_file_exists_task(self, file_id, file_path):
 
 
 @celery_app.task(bind=True, max_retries=2,
-                 soft_time_limit=None, time_limit=None,  # No timeout - must complete hash regardless of file size
-                 priority=7)  # Low priority - maintenance runs in background
+                 soft_time_limit=None, time_limit=None)  # No timeout - must complete hash regardless of file size
 def calculate_file_hash_task(self, file_id, file_path, stored_hash, stored_modified,
                              stored_size=None, mtime_trusted=False,
                              bitrot_suspected=False, bitrot_candidate_hash=None):
@@ -568,8 +564,7 @@ def calculate_file_hash_task(self, file_id, file_path, stored_hash, stored_modif
                  bind=True,
                  max_retries=3,
                  soft_time_limit=600,  # 10 minutes soft limit for retention cleanup
-                 time_limit=900,  # 15 minutes hard limit
-                 priority=9)  # Lowest priority - maintenance task
+                 time_limit=900)  # 15 minutes hard limit
 def run_retention_cleanup(self):
     """
     Scheduled task to run data retention policies

@@ -34,6 +34,15 @@ def is_path_excluded(path, exclusion):
         candidate = parent
 
 
+def glob_has_literal_component(exclusion):
+    """True for literal paths, or a glob with a '/' segment free of * and ?
+    that is not a dot segment."""
+    if '*' not in exclusion and '?' not in exclusion:
+        return True
+    return any(part and part not in ('.', '..') and '*' not in part and '?' not in part
+               for part in exclusion.split('/'))
+
+
 @lru_cache(maxsize=256)
 def _path_glob_regex(pattern):
     expression = ''.join(

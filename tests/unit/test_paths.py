@@ -1,6 +1,6 @@
 """Unit tests for path-boundary-safe prefix helpers"""
 
-from pixelprobe.utils.paths import is_path_excluded, is_path_under, like_prefix
+from pixelprobe.utils.paths import glob_has_literal_component, is_path_excluded, is_path_under, like_prefix
 
 
 class TestIsPathUnder:
@@ -66,3 +66,21 @@ class TestIsPathExcluded:
                                 '/media/photo/immich/thumbs')
         assert not is_path_excluded('/media/photo/immich/thumbstack/a.jpg',
                                     '/media/photo/immich/thumbs')
+
+
+class TestGlobHasLiteralComponent:
+
+    def test_overbroad_globs_rejected(self):
+        for value in ('*', '/*', '*/*', '?', '/?/*', '**', '*/?', './*', '../*'):
+            assert glob_has_literal_component(value) is False, value
+
+    def test_globs_with_literal_segment_accepted(self):
+        for value in ('*/@eaDir', '/media/*', '/media/*/@eaDir', '*/Movie [1080p]'):
+            assert glob_has_literal_component(value) is True, value
+
+    def test_partial_wildcard_segment_is_not_literal(self):
+        assert glob_has_literal_component('*cache*') is False
+
+    def test_literal_paths_unaffected(self):
+        for value in ('/media/movies', 'movies', '/'):
+            assert glob_has_literal_component(value) is True, value

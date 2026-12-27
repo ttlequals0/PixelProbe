@@ -18,9 +18,13 @@ from pixelprobe.utils.security import (validate_admin_root_registration,
 from pixelprobe.utils.validators import validate_time_budget
 from pixelprobe.utils.integrity import adopt_bitrot_baseline
 from pixelprobe.utils.mounts import observe_mount
+from pixelprobe.utils.paths import glob_has_literal_component
 from pixelprobe.auth import admin_required
 
 logger = logging.getLogger(__name__)
+
+GLOB_PATH_ERROR = ('Glob path exclusions need at least one literal path segment '
+                   '(for example */@eaDir or /media/*); "*" and "?" alone are too broad')
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/api')
 
@@ -640,6 +644,8 @@ def update_exclusions():
         if any(not isinstance(value, str) or not value.strip() or len(value) > 500
                for key in fields if key in data for value in data[key]):
             return {'error': 'Exclusion values must be non-empty strings of at most 500 characters'}, 400
+        if any(not glob_has_literal_component(value.strip()) for value in data.get('paths', [])):
+            return {'error': GLOB_PATH_ERROR}, 400
 
         for field, exclusion_type in fields.items():
             if field not in data and field == 'filename_patterns':
@@ -683,6 +689,8 @@ def add_exclusion(exclusion_type):
     value = value.strip()
     if exclusion_type == 'extension':
         value = value.lower()
+    if exclusion_type == 'path' and not glob_has_literal_component(value):
+        return {'error': GLOB_PATH_ERROR}, 400
     
     try:
         from pixelprobe.models import Exclusion
