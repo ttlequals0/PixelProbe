@@ -44,12 +44,13 @@ POST /api/scan
 - After interrupted scans
 - To process newly discovered files
 - Selective scanning of unprocessed files
+- From the admin-only **Scan Pending** dashboard button
 
 **How it works**:
 1. Queries the database for files with `scan_status='pending'`
 2. Skips the discovery phase (uses existing database records)
 3. Performs corruption detection on pending files only
-4. Updates the status to 'completed' with corruption results
+4. Moves each attempted file to a terminal outcome (`completed`, `error`, `unreadable`, or `unsupported`); only `completed` means verification succeeded
 
 **Features**:
 - No directory walking needed
