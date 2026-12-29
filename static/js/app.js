@@ -3190,7 +3190,8 @@ class PixelProbeApp {
             });
             const source = document.createElement('source');
             source.src = previewUrl;
-            source.type = previewType;
+            // A declared type the browser rejects (video/quicktime) skips the fetch; without it the browser sniffs the container
+            if (video.canPlayType(previewType)) source.type = previewType;
             video.appendChild(source);
             video.appendChild(document.createTextNode('Your browser does not support the video tag.'));
             const error = document.createElement('div');

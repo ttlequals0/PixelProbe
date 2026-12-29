@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.10.16] - 2026-12-29
+
+### Fixed
+
+- The frame count check no longer gives false warnings on short clips. Only missing frames count, and a shortfall of up to 2 frames is treated as rounding. Surplus decoded frames, as in clips with an edit list, are not reported. Truncated files still warn.
+- A stream that ffmpeg has no decoder for, such as Apple spatial audio (tag `apac`), no longer marks a video corrupted. The quick scan, HEVC Main 10 check, multi-point sampling, and strict error detection map only decodable video and audio streams, and the scan output notes the skipped stream.
+- The preview player omits the `type` on the video source when the browser rejects the declared type. QuickTime-typed files (`video/quicktime`), including `.mp4` files, now load rather than being skipped without a request.
+
 ## [2.10.15] - 2026-12-26
 
 ### Added

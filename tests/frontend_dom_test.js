@@ -387,6 +387,7 @@ const unsafeFilename = '<img src=x onerror=alert(1)> movie.bin';
 const viewerBody = viewerWindow.document.querySelector('#media-viewer-modal .modal-body');
 let previewResponse;
 viewerWindow.fetch = async () => previewResponse;
+viewerWindow.HTMLMediaElement.prototype.canPlayType = type => (type === 'video/mp4' ? 'maybe' : '');
 const previewHeaders = (contentType, disposition = 'inline') => ({
   get: name => ({ 'content-type': contentType, 'content-disposition': disposition }[name.toLowerCase()] || null),
 });
@@ -409,6 +410,12 @@ async function verifyViewer() {
   assert.equal(viewerBody.querySelector('.media-preview source').type, 'video/mp4');
   assert.equal(viewerWindow.document.querySelectorAll('#media-viewer-modal .media-viewer-footer').length, 1);
   assert.equal(viewerWindow.document.querySelector('#media-viewer-modal .media-viewer-footer a').textContent, 'Download');
+  previewResponse = { ok: true, status: 200, headers: previewHeaders('video/quicktime') };
+  await viewerApp.showMediaViewerModal({ id: 46, file_path: '/media/live.mp4', file_type: 'Unknown' });
+  assert.equal(viewerBody.querySelector('.media-preview source').getAttribute('src'), '/api/view/46');
+  assert.equal(viewerBody.querySelector('.media-preview source').hasAttribute('type'), false);
+  previewResponse = { ok: true, status: 200, headers: previewHeaders('video/mp4') };
+  await viewerApp.showMediaViewerModal({ id: 43, file_path: '/media/portrait.mp4', file_type: 'Unknown' });
   const oldVideo = viewerBody.querySelector('.media-preview video');
   await viewerApp.showMediaViewerModal({ id: 43, file_path: '/media/portrait.mp4', file_type: 'Unknown' });
   const currentVideo = viewerBody.querySelector('.media-preview video');

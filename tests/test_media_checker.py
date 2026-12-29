@@ -1802,6 +1802,69 @@ class TestFrameIntegrityPacketFirst:
         assert any('frame count differs' in w.lower() for w in warnings)
         assert notes == []
 
+    def test_one_frame_diff_on_subsecond_clip_is_not_a_warning(self):
+        # 0.375s hevc: int(180/13 * 0.375) = 5 expected, 6 packets
+        # (20% by percent, 1 frame by count)
+        checker = PixelProbe()
+        with patch('pixelprobe.media_checker.safe_subprocess_run') as run:
+            run.side_effect = [
+                self._proc('180/13', 'nb_read_packets', 6, '0.375000'),
+                self._proc('180/13', 'nb_read_frames', 6, '0.375000'),
+            ]
+            is_corrupted, details, warnings, notes = checker._check_frame_integrity('/fake.mov')
+        assert is_corrupted is False
+        assert warnings == []
+        assert run.call_count == 1
+
+    def test_one_frame_shortfall_on_short_clip_is_not_a_warning(self):
+        # 0.7333s h264: int(240/11 * 0.733333) = 15 expected, 16 present;
+        # and a one-frame shortfall (14 present) is also rounding
+        checker = PixelProbe()
+        with patch('pixelprobe.media_checker.safe_subprocess_run') as run:
+            run.side_effect = [
+                self._proc('240/11', 'nb_read_packets', 14, '0.733333'),
+                self._proc('240/11', 'nb_read_frames', 14, '0.733333'),
+            ]
+            is_corrupted, details, warnings, notes = checker._check_frame_integrity('/fake.mov')
+        assert warnings == []
+
+    def test_edit_list_preroll_with_surplus_decoded_frames_is_not_a_warning(self):
+        # 2.01s hevc with pre-roll packets before pts 0: 48 packets, 38 decoded,
+        # int(640/39 * 2.01) = 32 expected. Surplus frames are not missing.
+        checker = PixelProbe()
+        with patch('pixelprobe.media_checker.safe_subprocess_run') as run:
+            run.side_effect = [
+                self._proc('640/39', 'nb_read_packets', 48, '2.010000'),
+                self._proc('640/39', 'nb_read_frames', 38, '2.010000'),
+            ]
+            is_corrupted, details, warnings, notes = checker._check_frame_integrity('/fake.mov')
+        assert is_corrupted is False
+        assert warnings == []
+
+    def test_edit_list_clip_with_packets_above_decoded_still_warns_on_real_shortfall(self):
+        # Pre-roll packets must not mask a decoded shortfall beyond tolerance
+        checker = PixelProbe()
+        with patch('pixelprobe.media_checker.safe_subprocess_run') as run:
+            run.side_effect = [
+                self._proc('25/1', 'nb_read_packets', 60, '4.000000'),   # 100 expected
+                self._proc('25/1', 'nb_read_frames', 55, '4.000000'),
+                self._pts(0.0, 1.0, 0.04) + self._pts(3.0, 4.0, 0.04),
+            ]
+            is_corrupted, details, warnings, notes = checker._check_frame_integrity('/fake.mov')
+        assert any('frame count differs' in w.lower() for w in warnings)
+
+    def test_truncated_tail_on_short_clip_beyond_tolerance_warns(self):
+        # 2s clip at 25fps, 3 frames short (47 of 50): over the tolerance
+        checker = PixelProbe()
+        with patch('pixelprobe.media_checker.safe_subprocess_run') as run:
+            run.side_effect = [
+                self._proc('25/1', 'nb_read_packets', 47, '2.000000'),
+                self._proc('25/1', 'nb_read_frames', 47, '2.000000'),
+                self._pts(0.0, 1.88, 0.04),
+            ]
+            is_corrupted, details, warnings, notes = checker._check_frame_integrity('/fake.mov')
+        assert any('frame count differs' in w.lower() for w in warnings)
+
     def test_decoded_fewer_than_packets_keeps_warning_without_cadence_probe(self):
         checker = PixelProbe()
         with patch('pixelprobe.media_checker.safe_subprocess_run') as run:
@@ -2010,3 +2073,69 @@ class TestAudioPassTimeout:
         assert is_corrupted is False
         assert any('Audio decode: TIMEOUT after' in line for line in scan_output)
         assert any('Audio decode timeout after' in w for w in warnings)
+
+
+class TestUndecodableStreamSkipped:
+    """A stream ffmpeg has no decoder for (Apple spatial audio, tag apac)
+    must not mark a healthy video corrupted."""
+
+    PROBE = {
+        'streams': [
+            {'index': 0, 'codec_type': 'video', 'codec_name': 'h264', 'profile': 'High',
+             'pix_fmt': 'yuv420p', 'duration': '5.0'},
+            {'index': 1, 'codec_type': 'audio', 'codec_name': 'aac',
+             'codec_tag_string': 'mp4a'},
+            {'index': 2, 'codec_type': 'audio', 'codec_name': 'none',
+             'codec_tag_string': 'apac'},
+        ],
+        'format': {'duration': '5.0'},
+    }
+
+    def _run(self, probe):
+        cmds = []
+
+        def fake(cmd, *args, **kwargs):
+            cmds.append(cmd)
+            r = Mock()
+            r.stdout = ''
+            r.stderr = ''
+            r.returncode = 0
+            decodes = cmd[0] == 'ffmpeg' and 'copy' not in cmd and '-an' not in cmd
+            if decodes and len(probe['streams']) > 2 and '-map' not in cmd:
+                r.returncode = 234
+                r.stderr = ('Decoding requested, but no decoder found for: none\n'
+                            'Error initializing a simple filtergraph')
+            return r
+
+        with patch('os.path.exists', return_value=True), \
+             patch('os.path.getsize', return_value=1024), \
+             patch('pixelprobe.media_checker._ffprobe_with_timeout', return_value=probe), \
+             patch('subprocess.run', side_effect=fake):
+            result = PixelProbe()._check_video_corruption('/fake/spatial.mov')
+        return result, cmds
+
+    def test_unknown_audio_stream_is_skipped_not_corrupt(self):
+        (is_corrupted, details, _, output, warnings), cmds = self._run(self.PROBE)
+        assert is_corrupted is False
+        assert details == []
+        assert not any('Strict error detection' in w for w in warnings)
+        assert any('skipped stream 2' in o and 'apac' in o for o in output)
+        quick = next(c for c in cmds if c[0] == 'ffmpeg' and '-t' in c and '10' in c)
+        assert quick[quick.index('-i') + 2:quick.index('-i') + 6] == ['-map', '0:0', '-map', '0:1']
+
+    def test_all_decodable_streams_keep_default_selection(self):
+        probe = {'streams': self.PROBE['streams'][:2], 'format': self.PROBE['format']}
+        (is_corrupted, _, _, output, _), cmds = self._run(probe)
+        assert is_corrupted is False
+        assert not any('skipped stream' in o for o in output)
+        quick = next(c for c in cmds if c[0] == 'ffmpeg' and '-t' in c and '10' in c)
+        assert '-map' not in quick
+
+    def test_decode_map_args_ignores_non_av_and_keeps_decodable(self):
+        args, skipped = PixelProbe._decode_map_args({'streams': [
+            {'index': 0, 'codec_type': 'video', 'codec_name': 'hevc'},
+            {'index': 1, 'codec_type': 'audio', 'codec_name': 'unknown', 'codec_tag_string': 'apac'},
+            {'index': 2, 'codec_type': 'data', 'codec_name': 'none'},
+        ]})
+        assert args == ['-map', '0:0']
+        assert skipped == [(1, 'audio', 'apac')]
