@@ -317,6 +317,8 @@ def _merged_frozen_seconds(events):
 # A decoded-frame deficit with no gap longer than this between consecutive
 # packets is variable frame rate (dropped duplicate frames), not missing video.
 FRAME_GAP_CONTINUOUS_SECS = 1.0
+# Rounding of a declared rate over a very short clip can shift the count by a frame or two.
+FRAME_COUNT_TOLERANCE = 2
 FREEZE_PACKET_ABSENT_RATIO = 0.2  # under this fraction of expected packets = missing content
 FREEZE_DECODE_ERROR_MIN = 20      # more error lines than this in one window = decode failure
 FREEZE_CORROBORATE_MAX_EVENTS = 12
@@ -1926,6 +1928,27 @@ class PixelProbe:
             logger.warning(f"JPEG pixel analysis error: {e}")
             return False, corruption_details, scan_output
 
+    @staticmethod
+    def _decode_map_args(probe):
+        """(ffmpeg -map args, skipped streams) so a stream with no decoder cannot fail a decode.
+
+        Args are empty when every stream is decodable, keeping ffmpeg's default
+        selection. Skipped entries are (index, codec_type, codec_tag_string).
+        """
+        streams = [s for s in (probe or {}).get('streams', [])
+                   if s.get('codec_type') in ('video', 'audio')]
+        skipped = [(s.get('index'), s.get('codec_type'), s.get('codec_tag_string', ''))
+                   for s in streams
+                   if (s.get('codec_name') or '').lower() in ('', 'unknown', 'none')]
+        keep = [s for s in streams if (s.get('index'), s.get('codec_type'),
+                                       s.get('codec_tag_string', '')) not in skipped]
+        if not skipped or not keep:
+            return [], []
+        args = []
+        for s in keep:
+            args += ['-map', f"0:{s['index']}"]
+        return args, skipped
+
     def _check_video_corruption(self, file_path):
         corruption_details = []
         is_corrupted = False
@@ -1935,6 +1958,7 @@ class PixelProbe:
         codec_name = None
         codec_profile = None
         duration = None  # Initialize duration to prevent UnboundLocalError
+        decode_map = []
 
         logger.info(f"Starting FFmpeg probe for: {file_path}")
 
@@ -1949,7 +1973,12 @@ class PixelProbe:
             # Enhanced probe with additional validation parameters
             # Note: ffmpeg-python probe doesn't accept boolean kwargs directly
             probe = _ffprobe_with_timeout(file_path)
-            
+            decode_map, skipped_streams = self._decode_map_args(probe)
+            for idx, kind, tag in skipped_streams:
+                scan_output.append(
+                    f"Note: skipped stream {idx} ({kind}, tag {tag or 'none'}): "
+                    f"no decoder available, not checked")
+
             if 'streams' not in probe or len(probe['streams']) == 0:
                 corruption_details.append("No video streams found")
                 is_corrupted = True
@@ -2162,7 +2191,7 @@ class PixelProbe:
         
         try:
             result = safe_subprocess_run(
-                ['ffmpeg', '-v', 'error', '-t', '10', '-i', file_path, '-f', 'null', '-'],
+                ['ffmpeg', '-v', 'error', '-t', '10', '-i', file_path, *decode_map, '-f', 'null', '-'],
                 capture_output=True,
                 text=True,
                 timeout=60
@@ -2183,7 +2212,7 @@ class PixelProbe:
         # Since we're checking entire files anyway, might as well be thorough
         logger.info(f"Running comprehensive validation for {file_path}")
         enhanced_corrupted, enhanced_details, enhanced_output, enhanced_warnings, enhanced_notes = \
-            self._enhanced_corruption_check(file_path, file_size_gb, duration)
+            self._enhanced_corruption_check(file_path, file_size_gb, duration, decode_map)
         if enhanced_corrupted:
             is_corrupted = True
             corruption_details.extend(enhanced_details)
@@ -2196,7 +2225,7 @@ class PixelProbe:
         
         # Additional HEVC Main 10 specific checks
         if not is_corrupted and codec_name == 'hevc' and codec_profile and 'Main 10' in codec_profile:
-            hevc_corrupted, hevc_details, hevc_output = self._check_hevc_main10_issues(file_path)
+            hevc_corrupted, hevc_details, hevc_output = self._check_hevc_main10_issues(file_path, decode_map)
             if hevc_corrupted:
                 is_corrupted = True
                 corruption_details.extend(hevc_details)
@@ -2434,7 +2463,7 @@ class PixelProbe:
         
         return is_corrupted, corruption_details, scan_tool, scan_output, warning_details
     
-    def _check_hevc_main10_issues(self, file_path):
+    def _check_hevc_main10_issues(self, file_path, decode_map=()):
         """Check for HEVC Main 10 specific issues that cause green tint/freezing"""
         corruption_details = []
         is_corrupted = False
@@ -2451,6 +2480,7 @@ class PixelProbe:
                 '-v', 'warning',
                 '-err_detect', 'aggressive',
                 '-i', ensure_cli_safe_path(file_path),
+                *decode_map,
                 '-vf', 'showinfo',
                 '-frames:v', '100',
                 '-f', 'null',
@@ -2774,7 +2804,7 @@ class PixelProbe:
         scan_output.append("=== Freeze Detection Complete ===")
         return is_corrupted, corruption_details, has_warnings, warning_details, scan_output
 
-    def _enhanced_corruption_check(self, file_path, file_size_gb, duration=None):
+    def _enhanced_corruption_check(self, file_path, file_size_gb, duration=None, decode_map=()):
         """Enhanced multi-stage corruption detection for files that fail basic checks
 
         Args:
@@ -2833,7 +2863,7 @@ class PixelProbe:
         
         # Stage 3: Multi-point sampling for large files
         if file_size_gb > 5.0:
-            sampling_corrupted, sampling_details, sampling_warnings = self._check_multipoint_sampling(file_path, duration)
+            sampling_corrupted, sampling_details, sampling_warnings = self._check_multipoint_sampling(file_path, duration, decode_map)
             enhanced_output.append("Stage 3: Multi-point sampling")
             if sampling_corrupted:
                 is_corrupted = True
@@ -2848,7 +2878,7 @@ class PixelProbe:
             enhanced_output.append("Stage 3: Skipped (file < 5GB)")
         
         # Stage 4: Enhanced error detection with strict flags (warnings only - doesn't mark as corrupted)
-        strict_corrupted, strict_details = self._check_strict_error_detection(file_path)
+        strict_corrupted, strict_details = self._check_strict_error_detection(file_path, decode_map)
         enhanced_output.append("Stage 4: Strict error detection (warnings only)")
         if strict_corrupted:
             # Don't mark as corrupted - these are usually container/muxing issues, not actual corruption
@@ -2966,9 +2996,16 @@ class PixelProbe:
 
     @staticmethod
     def _frame_mismatch(framerate, count, duration):
-        """Return (expected, diff, diff_percent) for a counted stream"""
+        """Return (expected, missing, missing_percent) for a counted stream.
+
+        Only a shortfall counts: surplus frames (edit-list pre-roll, rate
+        rounding) are not missing, and a shortfall within
+        FRAME_COUNT_TOLERANCE is rounding on a short clip.
+        """
         expected = int(framerate * duration)
-        diff = abs(expected - count)
+        diff = max(0, expected - count)
+        if diff <= FRAME_COUNT_TOLERANCE:
+            return expected, diff, 0.0
         return expected, diff, (diff / expected * 100) if expected > 0 else 0
 
     def _check_frame_integrity(self, file_path):
@@ -3216,7 +3253,7 @@ class PixelProbe:
 
         return is_corrupted, corruption_details, warning_details, info_notes
     
-    def _check_multipoint_sampling(self, file_path, duration=None):
+    def _check_multipoint_sampling(self, file_path, duration=None, decode_map=()):
         """Check beginning, middle, and end of large files for corruption
 
         Args:
@@ -3256,6 +3293,7 @@ class PixelProbe:
                         '-ss', str(start_time),
                         '-t', str(sample_duration),
                         '-i', file_path,
+                        *decode_map,
                         '-f', 'null',
                         '-'
                     ], capture_output=True, text=True, timeout=30)
@@ -3280,7 +3318,7 @@ class PixelProbe:
 
         return is_corrupted, corruption_details, warning_details
     
-    def _check_strict_error_detection(self, file_path):
+    def _check_strict_error_detection(self, file_path, decode_map=()):
         """Enhanced error detection with strict flags - returns warnings only, not corruption
         
         These checks are extremely sensitive and often flag container/muxing issues
@@ -3295,6 +3333,7 @@ class PixelProbe:
                 '-v', 'error',
                 '-err_detect', 'crccheck+bitstream+buffer+explode',
                 '-i', file_path,
+                *decode_map,
                 '-t', '30',  # First 30 seconds with strict checking
                 '-f', 'null',
                 '-'

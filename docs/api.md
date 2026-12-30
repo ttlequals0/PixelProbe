@@ -22,14 +22,14 @@ PixelProbe exposes its media corruption detection through a REST API built with 
 PixelProbe supports two authentication methods:
 
 ### 1. Session-based authentication (web UI)
-- Used automatically when logged in through the web interface
+- Used automatically when logged in via the web interface
 - Managed by secure HTTP-only cookies
 - Sessions expire after 30 minutes of inactivity; an expired session receives
-  `401 {"error": "Session expired due to inactivity"}` and must log in again
+  `401 {"error": "Session expired due to inactivity"}` and the user must log in
 - State-changing session requests require the CSRF protection configured by the application. Bearer-token requests do not use cookie CSRF.
 
 ### 2. API token authentication (programmatic access)
-- Generate tokens through the web UI under Account -> API Tokens
+- Generate tokens via the web UI under Account -> API Tokens
 - Include in requests using the Authorization header
 - Use the standard form: `Authorization: Bearer <your-token>`
 
@@ -57,21 +57,21 @@ response = requests.get('http://localhost:5000/api/scan-status', headers=headers
 2. Navigate to Account -> API Tokens
 3. Click "Create New Token"
 4. Provide a description
-5. Copy the generated token (it won't be shown again)
+5. Copy the generated token (it will not be shown again)
 
 ### Session and token revocation
 
-Changing a password increments the user's session generation, invalidates earlier login and remember cookies, and starts a new non-remembered session in the current browser. It does not revoke API tokens. Revoke a token through `DELETE /api/tokens/{id}`, let it expire, or deactivate its owner. Shared token validation also rejects tokens whose owner is inactive.
+Changing a password increments the user's session generation, invalidates earlier login and remember cookies, and starts a new non-remembered session in the current browser. It does not revoke API tokens. Revoke a token via `DELETE /api/tokens/{id}`, let it expire, or deactivate its owner. Shared token validation also rejects tokens whose owner is inactive.
 
 The token migration hashes existing raw token values before removing the plaintext column. Existing client token values remain valid after that upgrade; they are not rotated automatically. Treat token revocation as an independent operator action and audit requirement.
 
 ### Internal header (not for integrations)
 
-An `X-Internal-Secret` request header exists solely for the scheduler's HTTP self-call inside the container. The secret is generated at startup and never exposed; do not build integrations against it - use API tokens instead.
+An `X-Internal-Secret` request header exists solely for the scheduler's HTTP self-call inside the container. The secret is generated at startup and never exposed. Do not build integrations against it; use API tokens instead.
 
 ## Rate limiting
 
-Only individually decorated endpoints are rate limited; there are **no default/global limits**. The decorated limits are:
+Only individually decorated endpoints are rate limited; there are **no default or global limits**. The decorated limits are:
 
 | Endpoints | Limit |
 |-----------|-------|
@@ -86,7 +86,7 @@ Only individually decorated endpoints are rate limited; there are **no default/g
 | `GET /api/logs`, `GET /api/logs/runs` | 30 requests/min |
 | `POST /api/logs/purge` | 2 requests/min |
 
-**Exemptions**: requests from localhost and private/Docker networks (127.0.0.1, 10.x, 172.x, 192.168.x) are exempt from rate limiting.
+**Exemptions**: requests from localhost and private and Docker networks (127.0.0.1, 10.x, 172.x, 192.168.x) are exempt from rate limiting.
 
 Rate limit headers are included in responses:
 - `X-RateLimit-Limit`: Maximum requests allowed
@@ -156,7 +156,7 @@ Unauthenticated liveness probe intended for container healthchecks and load bala
 GET /health
 ```
 
-Check if the service is running. Requires authentication.
+Check whether the service is running. Requires authentication.
 
 **Response:**
 ```json
@@ -183,7 +183,7 @@ Get version information, including infrastructure component versions.
   "infrastructure": {
     "celery": "5.x",
     "redis": "7.x",
-    "postgresql": "15.x"
+    "postgresql": "18.x"
   }
 }
 ```
@@ -206,7 +206,7 @@ Get paginated scan results with optional filters.
 - `bitrot_suspected` (string): Filter by suspected bitrot: `all`, `true`, `false`
 - `duplicate_mode` (string): `hash` for recorded SHA-256 matches, `name` for same-filename candidates, or `all` to disable (default). Invalid values return HTTP 400.
 - `search` (string): Case-insensitive substring match on file path
-- `path` (string): Restrict results to one configured scan path (must exactly match a configured path)
+- `path` (string): Restrict results to a single configured scan path (must exactly match a configured path)
 - `sort_field` (string): Field to sort by (default: `scan_date`). Valid values: `scan_date`, `file_path`, `file_size`, `file_type`, `scan_status`, `status`, `is_corrupted`, `marked_as_good`, `scan_tool`, `corruption_details`, `discovered_date`, `last_modified`. `status` sorts by corruption status. Unknown values fall back to `scan_date` descending.
 - `sort_order` (string): `asc` or `desc` (default: `desc`)
 
@@ -241,8 +241,8 @@ Get paginated scan results with optional filters.
 ```
 
 Notes:
-- `media_info` is a JSON-encoded **string**, not a nested object - parse it client-side (e.g. `json.loads(result["media_info"])`).
-- Items also carry warning, bitrot, and integrity fields: `has_warnings`, `warning_details`, `bitrot_suspected`, `last_integrity_check_date`, and related hash/baseline columns.
+- `media_info` is a JSON-encoded **string**, not a nested object. Parse it client side (e.g., `json.loads(result["media_info"])`).
+- Items also include warning, bitrot, and integrity fields: `has_warnings`, `warning_details`, `bitrot_suspected`, `last_integrity_check_date`, and related hash and baseline columns.
 - Duplicate filtering adds `duplicate_mode` and `duplicate_group_size` to each result. Groups span the inventory before path, search, and status filters apply. Only files recorded as existing are eligible. Content matching requires equal recorded hashes and sizes; suspected bitrot and failed or unreadable observations are excluded. Filename matching compares exact case-sensitive basenames. Matches use recorded baselines without verifying current contents; filename candidates may contain different content.
 
 Duplicate-mode responses include `duplicate_status` with `ready`, `updated_at`, and `stale`. `updated_at` records the UTC time of the last completed summary refresh. `ready: false` means no completed summary is available. `stale` is independent of `ready`. It becomes true after a refresh failure or when queued inventory changes have waited over 60 seconds. A stale summary is served, and its groups may differ from current eligible membership until refresh completes.
@@ -269,7 +269,7 @@ GET /api/scan-results/{result_id}
 
 Get detailed information about a specific scan result.
 
-**Response:** Same as individual result in the list above.
+**Response:** Same as an individual result in the list above.
 
 #### Scan single file
 ```http
@@ -342,14 +342,14 @@ Deprecated alias of `/api/scan`; both run the same chunk-distributed engine. Kep
 }
 ```
 
-`directories` is required; `force_rescan` is optional. The response matches `/api/scan` except that `status` is `"launched"` and the legacy fields `scan_type: "parallel_v2"` and `force_rescan` are added. Since v2.8.1 the response no longer echoes `directories`.
+`directories` is required; `force_rescan` is optional. The response matches `/api/scan` except that `status` is `"launched"` and the legacy fields `scan_type: "parallel_v2"` and `force_rescan` are added. Since v2.8.1, the response no longer echoes `directories`.
 
 #### Get parallel scan status
 ```http
 GET /api/scan-parallel/status/<scan_id>
 ```
 
-Get detailed status of a scan including chunk progress.
+Get detailed status of a scan, including chunk progress.
 
 **Response:**
 ```json
@@ -385,7 +385,7 @@ Get detailed status of a scan including chunk progress.
 GET /api/scan-parallel/workers
 ```
 
-Get current status and utilization of all Celery workers. Returns `{"status": "offline", "message": "No Celery workers available"}` when no workers are up; otherwise per-worker details including pool size and active tasks.
+Get current status and utilization of all Celery workers. Returns `{"status": "offline", "message": "No Celery workers available"}` when no workers are up; otherwise, per-worker details including pool size and active tasks.
 
 #### Get scan status
 ```http
@@ -443,7 +443,7 @@ Field notes:
 - `scanning`: Scanning files (phase 3)
 - `completed`: Scan finished
 
-`status` never reports `cancelled` or `failed` - a cancelled, failed, or crashed scan surfaces as `idle`. To distinguish, read the `phase` field, which can additionally be `error`, `cancelled`, or `crashed`.
+`status` never reports `cancelled` or `failed`: a canceled, failed, or crashed scan surfaces as `idle`. To distinguish, read the `phase` field, which can additionally be `error`, `cancelled`, or `crashed`.
 
 #### Cancel scan
 ```http
@@ -474,7 +474,7 @@ Duplicate statistics use the same inventory groups as `duplicate_mode` filtering
 
 Counts include only files recorded as existing. Content counts exclude absent hashes or sizes, suspected bitrot, and failed or unreadable observations. Filename counts do not prove matching contents. No fresh filesystem verification runs for these queries.
 
-The six duplicate count fields are numbers when a summary is ready and `null` while it initializes. `duplicate_status` reports readiness, the UTC refresh time, and whether refresh has failed or inventory changes have waited over 60 seconds. `stale` can be false while `ready` is false if the first refresh is still within that interval. A stale summary remains available, but its group counts may differ from current eligible membership until refresh completes. The refresh target is 60 seconds under normal operation. Backlog or an outage can delay it, with delayed or failed refresh reported by `stale`. The statistics endpoint remains available during initialization.
+The six duplicate count fields are numbers when a summary is ready and `null` while it initializes. `duplicate_status` reports readiness, the UTC refresh time, and whether refresh has failed or inventory changes have waited over 60 seconds. `stale` can be false when `ready` is false if the first refresh is still within that interval. A stale summary remains available, but its group counts may differ from current eligible membership until refresh completes. The refresh target is 60 seconds under normal operation. Backlog or an outage can delay it, with delayed or failed refresh reported by `stale`. The statistics endpoint remains available during initialization.
 
 **Response:**
 ```json
@@ -580,14 +580,14 @@ Get a histogram of scan durations.
 }
 ```
 
-Also includes per-scan-type duration statistics.
+The response also includes per-scan-type duration statistics.
 
 #### System information
 ```http
 GET /api/system-info
 ```
 
-Get system information including database statistics (total/completed/pending/corrupted/healthy/warning file counts) and per-path file counts for the monitored paths.
+Get system information including database statistics (total, completed, pending, corrupted, healthy, and warning file counts) and per-path file counts for the monitored paths.
 
 ### Admin endpoints
 
@@ -596,7 +596,7 @@ Get system information including database statistics (total/completed/pending/co
 POST /api/mark-as-good
 ```
 
-Mark files as healthy/good (removes corruption flag). Rate limited to 10 requests per minute.
+Mark files as healthy or good (removes the corruption flag). Rate limited to 10 requests per minute.
 
 **Request body:**
 ```json
@@ -692,7 +692,7 @@ Use this to review scan failures, identify error patterns, or find files to retr
 }
 ```
 
-Each item carries exactly these fields: `id`, `file_path`, `file_size`, `file_type`, `error_message`, `scan_date`, `scan_duration`, `scan_tool`, `discovered_date`. The envelope has `error_files`, `total`, `pages`, and `current_page` (no `per_page`).
+Each item includes exactly these fields: `id`, `file_path`, `file_size`, `file_type`, `error_message`, `scan_date`, `scan_duration`, `scan_tool`, `discovered_date`. The envelope has `error_files`, `total`, `pages`, and `current_page` (no `per_page`).
 
 **Usage examples:**
 
@@ -774,9 +774,9 @@ Export scan results in multiple formats (CSV, JSON, or PDF).
 
 The POST form accepts the same `filter`, `search`, and `duplicate_mode` values. If `file_ids` is provided, only those specific results are exported and `filter`/`search` are ignored.
 
-CSV and JSON rows carry four duplicate columns. `Content Duplicate Group` and `Content Duplicate Files` (`content_duplicate_group` and `content_duplicate_group_size` in JSON) mark files whose recorded SHA-256 hash and size match another existing file. `Filename Duplicate Group` and `Filename Duplicate Files` (`filename_duplicate_group` and `filename_duplicate_group_size`) mark files that share a filename. The group value is the lowest scan result ID in the group, so a script can keep one row per group value and remove the rest. The columns are empty for files that are not duplicates, and for every row while the duplicate index is still initializing.
+CSV and JSON rows include four duplicate columns. `Content Duplicate Group` and `Content Duplicate Files` (`content_duplicate_group` and `content_duplicate_group_size` in JSON) mark files whose recorded SHA-256 hash and size match another existing file. `Filename Duplicate Group` and `Filename Duplicate Files` (`filename_duplicate_group` and `filename_duplicate_group_size`) mark files that share a filename. The group value is the lowest scan result ID in the group, so a script can keep one row per group value and remove the rest. The columns are empty for files that are not duplicates, and for every row while the duplicate index is still initializing.
 
-**Response:** File download in requested format. `filter=duplicates` returns `503` with `Retry-After: 30` until the duplicate index is ready, and `400` for an unknown `duplicate_mode`.
+**Response:** File download in the requested format. `filter=duplicates` returns `503` with `Retry-After: 30` until the duplicate index is ready, and `400` for an unknown `duplicate_mode`.
 
 ### Maintenance endpoints
 
@@ -835,7 +835,7 @@ Get paginated log entries with optional filters.
 GET /api/logs/runs
 ```
 
-List scan/job runs with log entry counts.
+List scan or job runs with log entry counts.
 
 #### Download logs
 ```http
@@ -864,24 +864,24 @@ Manually purge log entries. Requires at least one filter parameter.
 GET /api/scan-paths
 ```
 
-Get list of active configured scan paths for the path filter dropdown.
+Get the list of active configured scan paths for the path filter dropdown.
 
 ## Additional endpoints
 
-The endpoints below are not documented in detail above; methods and one-line purposes only. See the route sources under `pixelprobe/api/` for exact payloads.
+The endpoints below are not documented in detail above; the tables give methods and one-line purposes only. See the route sources under `pixelprobe/api/` for exact payloads.
 
 ### Authentication, users, and tokens
 
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
-| GET | `/api/auth/status` | Setup/login status (unauthenticated) |
+| GET | `/api/auth/status` | Setup and login status (unauthenticated) |
 | POST | `/api/auth/setup` | Create the first admin account (first run only, unauthenticated) |
-| POST | `/api/auth/login` | Log in, sets session cookie (unauthenticated) |
+| POST | `/api/auth/login` | Log in and set a session cookie (unauthenticated) |
 | POST | `/api/auth/logout` | Log out the current session |
-| GET, POST | `/api/users` | List users / create a user |
+| GET, POST | `/api/users` | List users or create a user |
 | DELETE | `/api/users/{id}` | Delete a user |
 | PUT | `/api/users/{id}/password` | Change a user's password |
-| GET, POST | `/api/tokens` | List API tokens / create a token (value shown once) |
+| GET, POST | `/api/tokens` | List API tokens or create a token (value shown once) |
 | DELETE | `/api/tokens/{id}` | Revoke an API token |
 
 ### Scan recovery and diagnostics
@@ -897,7 +897,7 @@ The endpoints below are not documented in detail above; methods and one-line pur
 | GET | `/api/diagnose-incomplete-scans` | Report files with incomplete scan data |
 | GET | `/api/diagnose-pending-files` | Report why files are stuck pending |
 | GET | `/api/worker-status` | Celery worker availability summary |
-| GET | `/api/scan-output/{result_id}` | Full scan tool output for one result |
+| GET | `/api/scan-output/{result_id}` | Full scan tool output for a single result |
 
 ### Maintenance
 
@@ -915,22 +915,22 @@ The endpoints below are not documented in detail above; methods and one-line pur
 
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
-| POST | `/api/bitrot/accept` | Accept current content of bitrot-flagged files (`file_ids`, max 1000) |
+| POST | `/api/bitrot/accept` | Accept the current content of bitrot-flagged files (`file_ids`, max 1000) |
 | DELETE | `/api/ignored-patterns/{id}` | Deactivate an ignored error pattern |
-| GET, POST | `/api/schedules` | List / create scan schedules (cron expression, scan type, paths) |
-| GET, PUT, DELETE | `/api/schedules/{id}` | Read / update / delete a schedule |
-| GET, PUT | `/api/exclusions` | Read / replace path and extension exclusions |
-| POST, DELETE | `/api/exclusions/{type}` | Add / remove a single exclusion (`type` is `path` or `extension`) |
+| GET, POST | `/api/schedules` | List or create scan schedules (cron expression, scan type, paths) |
+| GET, PUT, DELETE | `/api/schedules/{id}` | Read, update, or delete a schedule |
+| GET, PUT | `/api/exclusions` | Read or replace path and extension exclusions |
+| POST, DELETE | `/api/exclusions/{type}` | Add or remove a single exclusion (`type` is `path` or `extension`) |
 
 ### Scanner settings
 
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
-| GET | `/api/settings` | Every scanner setting with its current value, grouped as Detection, Performance and Timeouts |
+| GET | `/api/settings` | Every scanner setting with its current value, grouped as Detection, Performance, and Timeouts |
 | PUT | `/api/settings` | Save one or more settings. Send a JSON object of keys and values |
-| DELETE | `/api/settings/{key}` | Restore one setting to its default |
+| DELETE | `/api/settings/{key}` | Restore a single setting to its default |
 
-Values are validated against the type and range declared for each setting. A `PUT` carrying a bad value is rejected whole, with a message naming the setting, and nothing is written. Settings take effect on the next file scanned, including in a scan that is already running. Every key and default is listed in [Configuration](configuration.md#scanner-settings).
+Values are validated against the type and range declared for each setting. A `PUT` that contains a bad value is rejected entirely, with a message that names the setting, and nothing is written. Settings take effect on the next file scanned, including in a scan that is already running. Every key and default is listed in [Configuration](configuration.md#scanner-settings).
 
 ```bash
 # Report only freezes of 10 seconds or longer
@@ -948,18 +948,18 @@ curl -X DELETE https://your-host/api/settings/detection.freeze_min_duration_secs
 
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
-| GET, POST | `/api/notifications/providers` | List / create notification providers (webhook, Pushover, ntfy, email) |
-| GET, PUT, DELETE | `/api/notifications/providers/{id}` | Read / update / delete a provider |
+| GET, POST | `/api/notifications/providers` | List or create notification providers (webhook, Pushover, ntfy, email) |
+| GET, PUT, DELETE | `/api/notifications/providers/{id}` | Read, update, or delete a provider |
 | POST | `/api/notifications/providers/{id}/test` | Send a test notification |
-| GET, POST | `/api/notifications/rules` | List / create event-to-provider rules |
-| GET, PUT, DELETE | `/api/notifications/rules/{id}` | Read / update / delete a rule |
+| GET, POST | `/api/notifications/rules` | List or create event-to-provider rules |
+| GET, PUT, DELETE | `/api/notifications/rules/{id}` | Read, update, or delete a rule |
 
 ### Healthchecks (healthchecks.io pings)
 
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
-| GET, POST | `/api/healthcheck` | List / create healthcheck configs |
-| GET, PUT, DELETE | `/api/healthcheck/{id}` | Read / update / delete a config |
+| GET, POST | `/api/healthcheck` | List or create healthcheck configs |
+| GET, PUT, DELETE | `/api/healthcheck/{id}` | Read, update, or delete a config |
 | GET | `/api/healthcheck/schedule/{schedule_id}` | Config for a specific schedule |
 | POST | `/api/healthcheck/{id}/test` | Send a test ping |
 
@@ -968,10 +968,10 @@ curl -X DELETE https://your-host/api/settings/detection.freeze_min_duration_secs
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
 | GET | `/api/scan-reports` | List scan reports |
-| GET | `/api/scan-runs/{scan_id}/files` | Page immutable membership and current raw member states for one scan run |
+| GET | `/api/scan-runs/{scan_id}/files` | Page immutable membership and current raw member states for a single scan run |
 | GET | `/api/scan-reports/latest` | Latest report per scan type |
-| GET, DELETE | `/api/scan-reports/{report_id}` | Read / delete a report |
-| GET | `/api/scan-reports/{report_id}/export` | Export a report (CSV/JSON) |
+| GET, DELETE | `/api/scan-reports/{report_id}` | Read or delete a report |
+| GET | `/api/scan-reports/{report_id}/export` | Export a report (CSV or JSON) |
 | GET | `/api/scan-reports/{report_id}/pdf` | Export a report as PDF |
 | GET | `/api/generate-pdf-report/{scan_type}/{scan_id}` | Generate a PDF report for a scan |
 | POST | `/api/reports/download-multiple` | Download multiple reports as a ZIP |

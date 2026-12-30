@@ -16,7 +16,7 @@
 
 - Python 3.12
 - PostgreSQL (required; SQLite is not supported since v2.2.0)
-- Redis or Valkey (Celery broker/result backend and scheduler lock)
+- Redis or Valkey (Celery broker, result backend, and scheduler lock)
 - Node.js 22.22.2 and npm (frontend build)
 - FFmpeg and ImageMagick
 - Git
@@ -40,7 +40,7 @@ source venv/bin/activate  # On Windows: venv\Scripts\activate
 pip install -r requirements-test.txt
 ```
 
-`requirements-test.txt` includes the base `requirements.txt`, so this one command installs both runtime and test dependencies.
+`requirements-test.txt` includes the base `requirements.txt`, so this single command installs both runtime and test dependencies.
 
 4. **Install system dependencies:**
 
@@ -79,7 +79,7 @@ The application will be available at `http://localhost:5000`
 
 ### Docker development
 
-The container needs PostgreSQL and Redis/Valkey to start, so use the compose stack described in [docker-setup.md](docker-setup.md) rather than a bare `docker run`. To build a local image:
+The container requires PostgreSQL and Redis or Valkey to start, so use the compose stack described in [docker-setup.md](docker-setup.md) rather than a bare `docker run`. To build a local image:
 
 ```bash
 docker build --platform=linux/amd64 -t pixelprobe:dev .
@@ -246,7 +246,7 @@ A PostgreSQL advisory lock coordinates migrations across multiple gunicorn worke
 
 ### Running tests
 
-Install the test dependencies and build the frontend assets first (some tests and the app itself expect the built static files):
+Install the test dependencies and build the frontend assets first (some tests and the app expect the built static files):
 
 ```bash
 pip install -r requirements-test.txt
@@ -264,7 +264,7 @@ pytest -m "not real_media" --cov=pixelprobe
 pytest tests/unit/test_scan_service.py
 ```
 
-The full test suite includes `real_media` tests. CI also runs them inside the Docker image, where the exact FFmpeg and ImageMagick versions match production. See [testing-guide.md](testing-guide.md) for the full testing reference.
+The full test suite includes `real_media` tests. CI also runs them within the Docker image, where the exact FFmpeg and ImageMagick versions match production. See [testing-guide.md](testing-guide.md) for the full testing reference.
 
 ### Writing tests
 
@@ -393,7 +393,7 @@ The real configuration is `gunicorn.conf.py` in the repository root:
 
 - `GUNICORN_WORKERS` - worker count (default 4)
 - `GUNICORN_TIMEOUT` - worker timeout in seconds (default 300; long scans
-  need the headroom)
+  require the headroom)
 - `GUNICORN_BIND` - comma-separated bind address list for dual-stack
   IPv4/IPv6 (default `0.0.0.0:5000`)
 - `GUNICORN_LOG_LEVEL` - log level (default `info`)
@@ -413,7 +413,7 @@ Build the production image for linux/amd64:
 docker build --platform=linux/amd64 -t pixelprobe:latest .
 ```
 
-A bare `docker run` will not start: the application requires PostgreSQL and Redis/Valkey. Deploy with the compose stack documented in [docker-setup.md](docker-setup.md).
+A bare `docker run` will not start: the application requires PostgreSQL and Redis or Valkey. Deploy with the compose stack documented in [docker-setup.md](docker-setup.md).
 
 ### Monitoring
 
@@ -444,8 +444,8 @@ Regular backups of:
 
 ### Updates
 
-1. Test updates in staging environment
-2. Backup database before updates
+1. Test updates in a staging environment
+2. Back up the database before updates
 3. Run database migrations
 4. Monitor for issues after deployment
 
@@ -455,17 +455,17 @@ Regular backups of:
 
 1. **"No module named 'magic'"**
    - Install: `pip install python-magic`
-   - On Windows: Also need `python-magic-bin`
+   - On Windows, `python-magic-bin` is also required
 
 2. **"ffmpeg not found"**
-   - Ensure FFmpeg is in PATH
-   - Install with package manager
+   - Ensure that FFmpeg is in PATH
+   - Install with a package manager
 
 3. **Database connection issues**
-   - Check PostgreSQL service is running
+   - Check that the PostgreSQL service is running
    - Verify the `POSTGRES_*` environment variables
 
-4. **Performance problems (slow scans, memory pressure)**
+4. **Performance issues (slow scans, memory pressure)**
    - See [performance-tuning.md](performance-tuning.md) for worker sizing,
      batch settings, and database tuning
 

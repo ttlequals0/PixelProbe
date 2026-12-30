@@ -76,7 +76,7 @@ Other important loose references include:
 
 ### ScanResult (`scan_results`)
 
-One row per discovered media file; the largest table (millions of rows on big libraries).
+One row per discovered media file; the largest table (millions of rows on large libraries).
 
 | Column | Type | Nullable | Notes |
 |---|---|---|---|
@@ -104,10 +104,10 @@ One row per discovered media file; the largest table (millions of rows on big li
 | file_exists | Boolean | no | Default TRUE. Indexed |
 | bitrot_suspected | Boolean | no | Default FALSE. Hash mismatch with unchanged mtime. Auto-expires after stable checks. Indexed |
 | bitrot_detected_date | DateTime | yes | Permanent once set |
-| bitrot_details | Text | yes | JSON in Text: stored vs current hash/mtime/size |
+| bitrot_details | Text | yes | JSON in Text: stored versus current hash, mtime, and size |
 | bitrot_candidate_hash | String(64) | yes | Stability reference for auto-expire |
 | bitrot_stable_checks | Integer | no | Default 0 |
-| mtime_baseline_utc | Boolean | no | Default FALSE. TRUE once mtime written as UTC (post-v2.6.61) |
+| mtime_baseline_utc | Boolean | no | Default FALSE. TRUE once mtime is written as UTC (post-v2.6.61) |
 | deep_scan | Boolean | yes | Legacy, kept for backward compatibility |
 | output_rotation_enabled | Boolean | yes | Per-record rotation override |
 
@@ -125,7 +125,7 @@ Progress and lifecycle of a scan run. One row per scan; the active scan has `is_
 | phase | String(20) | no | idle, discovering, adding, scanning, completed (also cancelled, error, interrupted) |
 | phase_number | Integer | no | Default 0 |
 | phase_current | Integer | no | Default 0 |
-| phase_total | Integer | no | Default 0. Never reset to 0 once positive (avoids "x of 0" UI bug) |
+| phase_total | Integer | no | Default 0. Never reset to 0 once positive (avoids the "x of 0" UI bug) |
 | files_processed | Integer | no | Default 0 |
 | estimated_total | Integer | no | Default 0. Same never-reset-to-0 rule |
 | discovery_count | Integer | no | Default 0 |
@@ -146,7 +146,7 @@ Progress and lifecycle of a scan run. One row per scan; the active scan has `is_
 | files_added | Integer | no | Default 0 |
 | files_updated | Integer | no | Default 0 |
 
-`last_update` semantics changed in v2.7.3: chunk tasks now heartbeat it periodically while working, so it is a liveness signal, not the time the last file finished. Stuck-scan detection and stale-scan cleanup (`create_new_scan()` deactivates active scans only when `last_update` is older than 30 minutes) rely on this.
+`last_update` semantics changed in v2.7.3: chunk tasks now heartbeat it periodically while working, so it is a liveness signal, not the time the last file finished. Stuck-scan detection and stale-scan cleanup (`create_new_scan()` deactivates active scans only when `last_update` is older than 30 minutes) rely on this signal.
 
 ### ScanChunk (`scan_chunks`)
 
@@ -172,7 +172,7 @@ Unit of work for the chunked scan engine. Chunk tasks outlive the orchestrator t
 
 ### ScanReport (`scan_reports`)
 
-Summary record written per scan/cleanup/file-changes operation.
+Summary record written per scan, cleanup, or file-changes operation.
 
 | Column | Type | Nullable | Notes |
 |---|---|---|---|
@@ -249,7 +249,7 @@ Unique constraint: `_type_value_uc (exclusion_type, value)`.
 
 ### ScanSchedule (`scan_schedules`)
 
-Schedules are cron-only (`cron_expression`); there are no interval/period columns.
+Schedules are cron-only (`cron_expression`); there are no interval or period columns.
 
 | Column | Type | Nullable | Notes |
 |---|---|---|---|
@@ -259,7 +259,7 @@ Schedules are cron-only (`cron_expression`); there are no interval/period column
 | scan_paths | Text | yes | JSON in Text: array of paths |
 | scan_type | String(20) | no | normal, orphan, file_changes. Default 'normal' |
 | force_rescan | Boolean | no | Default FALSE |
-| time_budget_minutes | Integer | yes | file_changes only: stop dispatching new hash tasks after N minutes; NULL = unlimited. Rolling queue resumes next run |
+| time_budget_minutes | Integer | yes | file_changes only: stops dispatching new hash tasks after N minutes; NULL = unlimited. Rolling queue resumes on the next run |
 | is_active | Boolean | no | Default TRUE |
 | last_run | DateTime | yes | |
 | next_run | DateTime | yes | |
@@ -373,7 +373,7 @@ Both use an integer PK plus a separate UUID string column for external reference
 | token_digest | String(64) | no | Unique SHA-256 digest. The plaintext token exists only when newly created in memory. |
 | description | String(200) | yes | |
 | created_at | DateTime(tz) | no | |
-| last_used | DateTime(tz) | yes | Write throttled to once per 5 minutes per token |
+| last_used | DateTime(tz) | yes | Write is throttled to once per 5 minutes per token |
 | expires_at | DateTime(tz) | yes | NULL = never expires |
 | is_active | Boolean | no | Default TRUE |
 
@@ -420,7 +420,7 @@ Both use an integer PK plus a separate UUID string column for external reference
 | event_type | String(50) | no | Indexed. Supported values are `scan_completed` and `bitrot_suspected`. |
 | is_active | Boolean | no | Default TRUE |
 | priority | String(10) | no | low, normal, high. Default 'normal' |
-| conditions | JSON | yes | Optional, e.g. `{"corrupted_count": ">0"}` |
+| conditions | JSON | yes | Optional, e.g., `{"corrupted_count": ">0"}` |
 | created_at | DateTime(tz) | no | |
 | updated_at | DateTime(tz) | no | Auto-updated |
 
@@ -525,7 +525,7 @@ To add a column:
 
 1. Add the column to the model in `pixelprobe/models.py`.
 2. Add (or extend) a `run_vX_Y_Z_migrations(db)` function in
-   `pixelprobe/migrations/startup.py` using idempotent DDL, e.g.
+   `pixelprobe/migrations/startup.py` using idempotent DDL, e.g.,
    `ALTER TABLE ... ADD COLUMN IF NOT EXISTS ...` or an
    `information_schema.columns` existence check.
 3. Register the function in `_run_all_migrations()` (each migration is wrapped
@@ -539,8 +539,8 @@ Execution model (`migrate_database()`):
   database. Non-holders block until the holder finishes, bounded by
   `MIGRATION_STATEMENT_TIMEOUT_MS` (default 300000 ms).
 - DDL timeouts (`MIGRATION_LOCK_TIMEOUT_MS`, default 10000 ms) make blocked
-  DDL fail fast instead of wedging startup. Because every migration is
-  idempotent, a timed-out migration simply retries on the next boot.
+  DDL fail fast rather than wedging startup. Because every migration is
+  idempotent, a timed-out migration retries on the next boot.
 
 ## Performance and connection pooling
 
@@ -552,8 +552,8 @@ Engine options from `pixelprobe/config.py` (`SQLALCHEMY_ENGINE_OPTIONS`):
 | max_overflow | 10 | Env-tunable via DB_MAX_OVERFLOW |
 | pool_pre_ping | True | Validates connections before use |
 | pool_recycle | 3600 s | Recycles idle connections hourly |
-| pool_timeout | 30 s | Wait for a pooled connection |
+| pool_timeout | 30 s | Wait time for a pooled connection |
 
-Pool math must stay under PostgreSQL `max_connections` (default 100): 4 gunicorn workers x (5 + 10) = 60 maximum for the web app, plus Celery prefork children and checker connections. The session timezone is pinned to UTC via `connect_args` so naive `TIMESTAMP` columns always hold UTC wall time.
+Pool math must remain below PostgreSQL `max_connections` (default 100): 4 gunicorn workers x (5 + 10) = 60 maximum for the web app, plus Celery prefork children and checker connections. The session timezone is pinned to UTC via `connect_args` so naive `TIMESTAMP` columns always hold UTC wall time.
 
 [< Documentation index](README.md)

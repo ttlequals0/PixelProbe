@@ -120,7 +120,7 @@ docker exec pixelprobe-app magick -version
 magick -version
 ```
 
-Note: PixelProbe images ship ImageMagick 7. The `magick` command is the primary CLI; `convert` and `identify` remain available as legacy aliases.
+Note: PixelProbe images include ImageMagick 7. The `magick` command is the primary CLI; `convert` and `identify` remain available as legacy aliases.
 
 ### Python dependencies installation failed
 
@@ -149,7 +149,7 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-On a distribution without Python 3.12 packages, install Python 3.12 and its venv package first or use Docker.
+On a distribution without Python 3.12 packages, install Python 3.12 and its venv package first, or use Docker.
 
 ## Database issues
 
@@ -356,16 +356,16 @@ echo $EXCLUDED_PATHS
 
 ### Scan stuck or not progressing
 
-**Symptom:** Scan progress doesn't update or stays at 0%
+**Symptom:** Scan progress doesn't update or remains at 0%
 
-**Triage first: is it actually stuck?**
+**Triage first: is it stuck?**
 
 ```bash
 curl http://localhost:5000/api/scan-status \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-Since v2.7.3, `last_update` is a liveness heartbeat: it advances every ~120 seconds while workers are alive, even if `files_processed` is flat. A single large movie can take 30-60 minutes to validate, so a flat `files_processed` with an advancing `last_update` is normal, not a stuck scan. Only treat the scan as stuck when `last_update` itself stops moving.
+Since v2.7.3, `last_update` is a liveness heartbeat: it advances every ~120 seconds when workers are alive, even if `files_processed` is flat. A single large movie can take 30 to 60 minutes to validate, so a flat `files_processed` with an advancing `last_update` is normal, not a stuck scan. Only treat the scan as stuck when `last_update` stops moving.
 
 **Diagnosis:**
 ```bash
@@ -385,9 +385,9 @@ docker exec pixelprobe-celery-worker celery -A app.celery inspect active
 ```bash
 docker-compose restart celery-worker
 ```
-Restarting a worker mid-scan is safe: revival is automatic. A sweeper runs every 5 minutes and re-dispatches a scan's chunks when its heartbeat is older than `CHUNK_REVIVE_STALENESS_SECS` (default 600 seconds), up to 3 attempts. Wait 10-15 minutes before intervening further.
+Restarting a worker mid-scan is safe: revival is automatic. A sweeper runs every 5 minutes and re-dispatches a scan's chunks when its heartbeat is older than `CHUNK_REVIVE_STALENESS_SECS` (default 600 seconds), up to 3 attempts. Wait 10 to 15 minutes before intervening further.
 
-2. **Check Redis is running** (the redis container ships Valkey, so use `valkey-cli`):
+2. **Check Redis is running** (the redis container includes Valkey, so use `valkey-cli`):
 ```bash
 docker-compose ps redis
 docker exec pixelprobe-redis valkey-cli ping  # Should return PONG
@@ -436,7 +436,7 @@ Log lines to grep for:
 docker-compose logs celery-worker pixelprobe | grep -E "Revived scan|Marking stuck scan|Reclaimed"
 ```
 
-At startup, active scans get `STUCK_SCAN_STARTUP_GRACE_SECS`, 1800 seconds by default, before being marked crashed. A scan healthy just before a restart is left running for the sweeper to revive.
+At startup, active scans receive `STUCK_SCAN_STARTUP_GRACE_SECS`, 1800 seconds by default, before being marked crashed. A scan healthy just before a restart remains running for the sweeper to revive.
 
 ### High false positive rate
 
@@ -445,7 +445,7 @@ At startup, active scans get `STUCK_SCAN_STARTUP_GRACE_SECS`, 1800 seconds by de
 **Possible causes:**
 
 1. **Transient network issues** (for network storage)
-2. **Corrupt media files** (actually corrupt)
+2. **Corrupt media files** (real corruption)
 3. **ImageMagick policy restrictions**
 
 **Solutions:**
@@ -462,7 +462,7 @@ curl http://localhost:5000/api/error-files \
 ```
 
 3. **Rescan specific files:**
-- Select files in web UI and click "Rescan", or via the API:
+- Select files in the web UI and click "Rescan", or via the API:
 ```bash
 # Reset selected files for rescan (by file IDs; type can also be
 # "corrupted", "error", or "all")
@@ -487,7 +487,7 @@ curl -X POST http://localhost:5000/api/reset-files-by-path \
 
 ### Scan running but no results
 
-**Symptom:** Scan shows progress but no results in dashboard
+**Symptom:** Scan shows progress but no results in the dashboard
 
 **Diagnosis:**
 ```bash
@@ -506,7 +506,7 @@ curl http://localhost:5000/api/diagnose-pending-files \
 
 **Solutions:**
 
-1. **Refresh browser** (cache issue)
+1. **Refresh the browser** (cache issue)
 
 2. **Check database connection:**
 ```bash
@@ -526,14 +526,14 @@ docker exec pixelprobe-postgres psql -U pixelprobe -c \
 
 **Symptom:** Files display as healthy in the UI but show "N/A" for the tool details and scan date.
 
-**Cause:** The database row was created when the file was discovered but the file was never actually scanned. Historically this came from a pre-v2.2.59 chunk query bug; today it means a worker was killed mid-chunk or a scan crashed before those files were processed.
+**Cause:** The database row was created when the file was discovered, but the file was never scanned. Historically this came from a pre-v2.2.59 chunk query bug; today it means a worker was killed mid-chunk or a scan crashed before those files were processed.
 
 **Diagnosis:**
 ```bash
 curl http://localhost:5000/api/diagnose-incomplete-scans \
   -H "Authorization: Bearer $TOKEN"
 ```
-Or run the read-only queries in `scripts/find_incomplete_scans.sql` against PostgreSQL.
+Alternatively, run the read-only queries in `scripts/find_incomplete_scans.sql` against PostgreSQL.
 
 **Fix:**
 ```bash
@@ -671,7 +671,7 @@ LIMIT 10;
 ```bash
 docker exec pixelprobe-postgres psql -U pixelprobe -c "\di"
 ```
-If an index is genuinely missing, create it manually without blocking writes:
+If an index is missing, create it manually without blocking writes:
 ```sql
 CREATE INDEX CONCURRENTLY idx_scan_results_scan_status
   ON scan_results (scan_status);
@@ -704,7 +704,7 @@ docker exec pixelprobe-postgres psql -U pixelprobe -c \
 
 2. **Reset admin password** (if locked out):
 
-First-run setup only works before any user exists. If a user already exists, generate a bcrypt hash and update the users table directly:
+First-run setup works only before any user exists. If a user already exists, generate a bcrypt hash and update the users table directly:
 ```bash
 # Generate a bcrypt hash for the new password
 docker exec pixelprobe-app python -c \
@@ -733,7 +733,7 @@ curl http://localhost:5000/api/stats \
 ```
 
 2. **Check token expiration:**
-- Navigate to Account > API Tokens in web UI
+- Navigate to Account > API Tokens in the web UI
 - Check expiration date
 
 3. **Generate new token:**
@@ -742,15 +742,15 @@ curl http://localhost:5000/api/stats \
 
 ### Session expired too quickly
 
-**Symptom:** Logged out after short time
+**Symptom:** Logged out after a short time
 
 **Solution:**
 
 Sessions last 24 hours, with an additional 30-minute inactivity timeout. Being logged out after 30 minutes of inactivity is expected behavior. If sessions expire faster than that:
 
-1. **Check browser cookies enabled**
-2. **Check SECRET_KEY hasn't changed** (invalidates sessions)
-3. **Clear browser cookies and re-login**
+1. **Check that browser cookies are enabled**
+2. **Check that SECRET_KEY hasn't changed** (invalidates sessions)
+3. **Clear browser cookies and log in again**
 
 ## Docker issues
 
@@ -817,7 +817,7 @@ ls -la /path/to/media
 # Files should be readable by the configured PUID and PGID
 ```
 
-If discovery logs a permission error on a subdirectory, the root is marked `partial`. PixelProbe still scans the members it found, but reports the run as an error so the coverage gap is visible. If the root itself cannot be read, or discovery fails for another reason, the scan aborts. Grant the worker access to the media tree or exclude the inaccessible path from the scan configuration.
+If discovery logs a permission error on a subdirectory, the root is marked `partial`. PixelProbe still scans the members it found, but reports the run as an error so the coverage gap is visible. If the root cannot be read, or discovery fails for another reason, the scan aborts. Grant the worker access to the media tree or exclude the inaccessible path from the scan configuration.
 
 3. **Fix ownership if needed:**
 ```bash

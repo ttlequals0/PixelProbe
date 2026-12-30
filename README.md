@@ -2,7 +2,7 @@
   <img src="static/images/pixelprobe-logo.svg" alt="PixelProbe" width="200" height="200">
 </div>
 
-PixelProbe is a self-hosted media checker. It scans video, image, and audio libraries for corruption, keeps scan history, and rechecks stored files for content changes.
+PixelProbe is a self-hosted media checker. It scans video, image, and audio libraries for corruption, retains scan history, and rechecks stored files for content changes.
 
 <div align="center">
   <img src="docs/screenshots/desktop-dark.png" alt="PixelProbe dashboard on desktop" width="800">
@@ -76,7 +76,7 @@ cd PixelProbe
 cp .env.example .env
 ```
 
-Before startup, edit `.env`: set `SECRET_KEY`, `POSTGRES_PASSWORD`, and `MEDIA_PATH`. `MEDIA_PATH` must name an existing host directory; Compose will fail if it is missing. The `PUID` and `PGID` defaults are `10001:10001`; change them only if the host directories need a different identity. Create the host `instance` directory and make it writable by the configured identity.
+Before startup, edit `.env`: set `SECRET_KEY`, `POSTGRES_PASSWORD`, and `MEDIA_PATH`. `MEDIA_PATH` must name an existing host directory; Compose will fail if it is missing. The `PUID` and `PGID` defaults are `10001:10001`; change them only if the host directories require a different identity. Create the host `instance` directory and make it writable by the configured identity.
 
 ```bash
 mkdir -p instance

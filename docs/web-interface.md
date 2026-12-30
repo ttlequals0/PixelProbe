@@ -29,7 +29,7 @@ The mobile layout has a collapsible sidebar and shows scan results as cards inst
 
 ## Working with results
 
-1. Start a scan with "Scan All Files". Live progress includes phase and ETA. Expand Active files for up to four files being checked. It clears when none remain.
+1. Start a scan with "Scan All Files". Live progress includes phase and ETA. Expand Active files for up to four files being checked. The list clears when none remain.
 2. Filter with the buttons above the table (corrupted, warnings, bitrot, healthy, pending) or the path dropdown.
 3. Select files with checkboxes; Shift+click selects ranges.
 4. Per-file actions:
@@ -38,7 +38,7 @@ The mobile layout has a collapsible sidebar and shows scan results as cards inst
    - Download: save the file locally
    - Mark as Good: clear false positives (bulk up to 1000 files)
    - Integrity Check: verify the file still exists and has not changed
-   - Details: open the Scan Details modal - verdict sections first, with the raw tool transcript collapsed behind "Full scan transcript"
+   - Details: open the Scan Details modal, with verdict sections first and the raw tool transcript collapsed behind "Full scan transcript"
 
 Preview type comes from the authorized file content, not saved scan metadata. Supported pending and unscanned media can preview without changing scan status. Content that cannot be safely previewed remains available for download.
 
@@ -48,7 +48,7 @@ Preview type comes from the authorized file content, not saved scan metadata. Su
 
 ![Login screen](screenshots/auth/login.png)
 
-Username/password login with remember-me. On first run the login page redirects to the setup wizard to create the admin account.
+Username and password login with remember-me. On first run, the login page redirects to the setup wizard to create the admin account.
 
 ### User management
 
@@ -80,7 +80,7 @@ Past scan operations with statistics, filterable by scan type, exportable as JSO
 
 ![Scan schedules](screenshots/features/scan-schedules.png)
 
-Automated scans on cron expressions. Supports normal scan, cleanup, and integrity check types; integrity schedules can carry a per-run time budget.
+Automated scans on cron expressions. Supports normal scan, cleanup, and integrity check types; integrity schedules can include a per-run time budget.
 
 ### Healthcheck monitoring
 
@@ -103,7 +103,7 @@ Skip directories or file extensions. Changes take effect on the next scan withou
 ### Other sidebar items
 
 - Ignored Errors: suppress known benign FFmpeg error patterns
-- View Logs: application logs with level/time/search filtering, auto-refresh, and download
+- View Logs: application logs with filtering by level, time, and search; auto-refresh; and download
 - System Stats: infrastructure versions and worker status
 - Build Info: running version and image details
 

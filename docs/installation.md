@@ -20,9 +20,9 @@ How to install PixelProbe, either with Docker (recommended) or manually.
 - **System Requirements**:
   - 2 CPU cores minimum (4+ recommended)
   - 4 GB RAM minimum (8 GB recommended for large libraries). With only 4 GB,
-    lower CELERY_CONCURRENCY to 2 - the default of 4 slots budgets roughly
+    lower CELERY_CONCURRENCY to 2. The default of 4 slots budgets roughly
     2 GB per worker child
-  - 10 GB free disk space for database
+  - 10 GB free disk space for the database
   - Additional space for media files
 
 ### For manual installation
@@ -32,7 +32,7 @@ How to install PixelProbe, either with Docker (recommended) or manually.
 - **PostgreSQL**: 15 or higher
 - **Redis**: 7.0 or higher, or Valkey (the Docker stack uses valkey/valkey:9-alpine)
 - **System Tools**:
-  - FFmpeg: 4.4 or higher (the Docker image ships 8.0.1)
+  - FFmpeg: 4.4 or higher (the Docker image includes 8.0.1)
   - ImageMagick: 6.9.10+ or 7.0+
   - Git: 2.25 or higher
 
@@ -50,7 +50,7 @@ sudo apt-get install -y \
 
 On other distributions, install Python 3.12 and its venv package before continuing, or use Docker.
 
-PixelProbe supports PostgreSQL 15 through 18; the distro default is fine. For PostgreSQL 18 on releases that ship an older version, use the [PGDG apt repository](https://www.postgresql.org/download/linux/ubuntu/).
+PixelProbe supports PostgreSQL 15 through 18; the distro default is fine. For PostgreSQL 18 on releases that include an older version, use the [PGDG apt repository](https://www.postgresql.org/download/linux/ubuntu/).
 
 **macOS:**
 ```bash
@@ -110,12 +110,12 @@ diagnosing media discovery lookups.
 docker compose up -d
 ```
 
-This will:
+This command will:
 1. Start the PixelProbe image selected by `PIXELPROBE_VERSION` in Compose
-2. Start PostgreSQL database
-3. Start Redis message broker
-4. Start PixelProbe web application
-5. Start Celery worker for background processing
+2. Start the PostgreSQL database
+3. Start the Redis message broker
+4. Start the PixelProbe web application
+5. Start the Celery worker for background processing
 
 The web and worker containers run as the non-root `pixelprobe` user (UID/GID `10001:10001` in the image). Media is mounted read-only. The `./instance` bind mount is writable, so create it and assign ownership to the configured container UID/GID before starting a fresh deployment:
 
@@ -124,7 +124,7 @@ mkdir -p instance
 sudo chown -R 10001:10001 instance
 ```
 
-The Compose file also drops Linux capabilities, enables `no-new-privileges`, and applies CPU, memory, and PID limits. Override those limits with the `APP_CPUS`, `APP_MEMORY`, `APP_PIDS_LIMIT`, `WORKER_CPUS`, `WORKER_MEMORY`, and `WORKER_PIDS_LIMIT` variables when the host has a different capacity.
+The Compose file also drops Linux capabilities, enables `no-new-privileges`, and applies CPU, memory, and PID limits. When the host has a different capacity, override those limits with the `APP_CPUS`, `APP_MEMORY`, `APP_PIDS_LIMIT`, `WORKER_CPUS`, `WORKER_MEMORY`, and `WORKER_PIDS_LIMIT` variables.
 
 ### 4. Verify containers are running
 
@@ -132,7 +132,7 @@ The Compose file also drops Linux capabilities, enables `no-new-privileges`, and
 docker compose ps
 ```
 
-You should see all containers in "Up" state:
+You should see all containers in the "Up" state:
 ```
 NAME                      STATUS
 pixelprobe-postgres       Up (healthy)
@@ -181,7 +181,7 @@ GRANT ALL PRIVILEGES ON DATABASE pixelprobe TO pixelprobe;
 
 ### 3. Set up Redis
 
-Redis should already be running if installed via package manager. Verify:
+Redis should already be running if installed via a package manager. Verify:
 
 ```bash
 redis-cli ping
@@ -230,10 +230,10 @@ SCAN_PATHS=/media
 
 Notes:
 - `FLASK_ENV=production` is required for a real deployment; the code default
-  is `development` (the Docker image sets production for you).
+  is `development` (the Docker image sets production automatically).
 - If you serve the app over plain HTTP on a LAN (no TLS), also set
-  `SESSION_COOKIE_SECURE=false` or the browser will refuse to send the
-  session cookie and login will not stick.
+  `SESSION_COOKIE_SECURE=false`. Otherwise, the browser will refuse to send the
+  session cookie and login will not persist.
 
 ### 7. Initialize database
 
@@ -268,7 +268,7 @@ Or for production with Gunicorn:
 gunicorn -c gunicorn.conf.py app:app
 ```
 
-Use the bundled `gunicorn.conf.py` rather than bare flags like `-w 4` - the config file also sets the 300-second worker timeout that long scan requests need.
+Use the bundled `gunicorn.conf.py` rather than bare flags like `-w 4`. The config file also sets the 300-second worker timeout that long scan requests require.
 
 ## First-time setup
 
@@ -281,7 +281,7 @@ After installation, you must create the admin account.
 2. You should be redirected to the first-run setup page
 3. Create your admin account with a secure password (minimum 8 characters)
 4. Click "Create Admin Account"
-5. You'll be automatically logged in
+5. You will be automatically logged in
 
 ### Option 2: API setup
 
@@ -293,7 +293,7 @@ curl -X POST http://localhost:5000/api/auth/setup \
   -d '{"password":"YourSecurePassword123"}'
 ```
 
-**Security note:** No default admin account exists. You must explicitly create it on first run. The setup endpoint is only available when no admin account exists.
+**Security note:** No default admin account exists. You must explicitly create it on first run. The setup endpoint is available only when no admin account exists.
 
 ## Verification
 
@@ -311,7 +311,7 @@ You should see the login page. Log in with:
 curl http://localhost:5000/healthz
 ```
 
-Should return:
+The command should return:
 ```json
 {"status": "ok", "version": "<running version>"}
 ```
@@ -347,7 +347,7 @@ You should see:
 1. Log in to the web interface
 2. Click "Tools" in the sidebar
 3. Click "Start Scan"
-4. The scan should begin and show progress
+4. The scan should begin and display progress
 5. Check the Dashboard for results
 
 ## Next steps
@@ -396,17 +396,17 @@ pip install -r requirements.txt --upgrade
 
 ## Troubleshooting
 
-If you encounter issues during installation, see [troubleshooting.md](troubleshooting.md) for solutions to common problems.
+If you encounter issues during installation, see [troubleshooting.md](troubleshooting.md) for solutions to common issues.
 
 Common installation issues:
-- FFmpeg/ImageMagick not found: Ensure they're installed and in PATH
-- Database connection errors: Check PostgreSQL is running and credentials are correct
-- Permission errors: Ensure user has read access to media directories (Docker: use `user:` directive)
+- FFmpeg or ImageMagick not found: Ensure they are installed and in PATH
+- Database connection errors: Check that PostgreSQL is running and that credentials are correct
+- Permission errors: Ensure that the user has read access to media directories (Docker: use the `user:` directive)
 - Port conflicts: Change PORT in .env if 5000 is already in use
 
 ## Getting help
 
 1. Check [troubleshooting.md](troubleshooting.md) for common issues
-2. Review logs: `docker compose logs` or check terminal output
+2. Review logs: `docker compose logs` or check the terminal output
 3. Search existing issues: https://github.com/ttlequals0/PixelProbe/issues
-4. Create new issue with logs and system info
+4. Create a new issue with logs and system info

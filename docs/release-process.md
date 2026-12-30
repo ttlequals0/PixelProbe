@@ -8,7 +8,7 @@ This is a public repository. Never include environment-specific information in d
 
 ## Pre-release checklist
 
-- [ ] All planned changes are complete on a feature/fix branch
+- [ ] All planned changes are complete on a feature or fix branch
 - [ ] CHANGELOG.MD has an entry for `$VERSION`
 - [ ] No sensitive data in the repository
 
@@ -59,7 +59,7 @@ git commit -m "Describe the release changes"
 git push -u origin your-branch-name
 ```
 
-Open a PR and wait for both the CI workflow and CodeQL to pass before building any images. CodeQL runs through GitHub's default setup, so check the PR checks list rather than the workflows directory. Fixing a CodeQL finding after an image is built forces a rebuild and re-push of the same tag. Re-pushing an unchanged tag will not trigger a container recreate on deploy.
+Open a PR and wait for both the CI workflow and CodeQL to pass before building any images. CodeQL runs via GitHub's default setup, so check the PR checks list rather than the workflows directory. Fixing a CodeQL finding after an image is built forces a rebuild and re-push of the same tag. Re-pushing an unchanged tag will not trigger a container recreate on deploy.
 
 ### 4. Build and smoke-test the Docker image
 
@@ -70,7 +70,7 @@ docker tag ttlequals0/pixelprobe:$VERSION ttlequals0/pixelprobe:latest
 
 NEVER tag with major.minor only (for example `2.8`); use the full `$VERSION` and `latest`.
 
-A bare `docker run` cannot start the container - the app requires PostgreSQL and Redis/Valkey. Smoke test with the compose stack from [docker-setup.md](docker-setup.md), pointing the pixelprobe service at the freshly built tag, then:
+A bare `docker run` cannot start the container because the app requires PostgreSQL and Redis/Valkey. Smoke test with the compose stack from [docker-setup.md](docker-setup.md), pointing the pixelprobe service to the freshly built tag, then:
 
 ```bash
 # Liveness: /healthz is unauthenticated; /health requires auth
@@ -106,7 +106,7 @@ git pull
 scripts/publish_release.sh $VERSION            # or add --dry-run to preview
 ```
 
-The script enforces its own guards before creating anything:
+The script enforces guards before creating anything:
 
 - Running on `main` with a clean working tree
 - `HEAD` equals `origin/main`
@@ -114,7 +114,7 @@ The script enforces its own guards before creating anything:
 - Tag `v$VERSION` does not already exist
 - `ttlequals0/pixelprobe:$VERSION` is present on Docker Hub
 
-`scripts/changelog_section.py` extracts release notes from CHANGELOG.MD. It rolls up every section since the previous `v*` tag with `--rollup-since`, so a branch that bumped the version more than once publishes all of its sections. The script then creates the annotated tag `v$VERSION` and the GitHub release.
+`scripts/changelog_section.py` extracts release notes from CHANGELOG.MD. It rolls up every section since the previous `v*` tag using `--rollup-since`, so a branch that bumped the version more than once publishes all of its sections. The script then creates the annotated tag `v$VERSION` and the GitHub release.
 
 ### 8. Deploy
 
@@ -124,11 +124,11 @@ Trigger the Portainer stack webhook (the URL lives outside the repository; never
 curl -s -X POST "$PORTAINER_WEBHOOK_URL?BUILD_VERSION=$VERSION"
 ```
 
-- The container takes about 30 seconds to restart
+- The container takes about 30 seconds to restart.
 - Verify with `GET /api/version` (authenticated) that the running version
-  is `$VERSION`
+  is `$VERSION`.
 - Re-pushing an unchanged tag will NOT trigger a recreate: Portainer only
-  recreates containers when `BUILD_VERSION` changes
+  recreates containers when `BUILD_VERSION` changes.
 
 ### 9. Rollback
 

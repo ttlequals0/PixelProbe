@@ -13,7 +13,7 @@ Examples for integrating PixelProbe into your applications and workflows.
 
 ## Authentication
 
-All API endpoints require authentication. For programmatic access, create an API token through Account -> API Tokens or `POST /api/tokens` with an authenticated session. Send it as a Bearer token on every request:
+All API endpoints require authentication. For programmatic access, create an API token via Account -> API Tokens or `POST /api/tokens` with an authenticated session. Send it as a Bearer token on every request:
 
 ```
 Authorization: Bearer your-api-token
@@ -21,7 +21,7 @@ Authorization: Bearer your-api-token
 
 All examples below assume a valid API token. The unauthenticated endpoints are `GET /healthz` (liveness probe), `GET /api/auth/status`, `POST /api/auth/setup` (first-run only), and `POST /api/auth/login`. `GET /api/openapi.yaml` and `GET /api/openapi.json` are also unauthenticated.
 
-Note: `/api/scan-status` never reports `error` or `cancelled` in its `status` field - finished scans surface as `completed` or `idle`. Wait loops must treat `idle` as terminal and read the `phase` field (`error`, `cancelled`, `crashed`) to classify failures. The wait loops below do this.
+Note: `/api/scan-status` never reports `error` or `cancelled` in its `status` field: finished scans surface as `completed` or `idle`. Wait loops must treat `idle` as terminal and read the `phase` field (`error`, `cancelled`, `crashed`) to classify failures. The wait loops below do this.
 
 ## Basic integration
 
@@ -749,7 +749,7 @@ media mounts, see [Docker setup](../docker-setup.md#media-directories).
 
 ## Webhook integration
 
-PixelProbe can push notifications to your own HTTP endpoint through its notification system. Configure a webhook provider and an event rule:
+PixelProbe can push notifications to your own HTTP endpoint via its notification system. Configure a webhook provider and an event rule:
 
 ```bash
 # 1. Create a webhook provider
@@ -805,5 +805,5 @@ def handle_webhook():
 ## Best practices
 
 - Respect the API rate limits; back off and retry on 429 responses.
-- Alert on corruption findings (webhook or Prometheus, both shown above) instead of checking manually.
+- Alert on corruption findings (webhook or Prometheus, both shown above) rather than checking manually.
 - Use HTTPS in production.

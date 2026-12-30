@@ -15,7 +15,7 @@
 12. [Security](#security)
 13. [Scaling and performance](#scaling-and-performance)
 14. [Environment variables](#environment-variables)
-15. [Deployment example](#deployment-example)
+15. [Deployment](#deployment)
 16. [Technology stack](#technology-stack)
 17. [Extension points](#extension-points)
 
@@ -75,14 +75,14 @@ PixelProbe is a distributed media corruption detection system that runs as a set
 
 ### Core design principles
 
-1. **Separation of Concerns**
+1. **Separation of concerns**
    - Presentation: Web UI components
    - API: RESTful endpoints
    - Business Logic: Service layer
    - Data Access: Repository pattern
    - Security: Centralized validation and authentication
 
-2. **Security First**
+2. **Security first**
    - Input validation at every layer
    - Path traversal protection
    - Command injection prevention
@@ -105,7 +105,7 @@ PixelProbe is a distributed media corruption detection system that runs as a set
 - Form validation
 - API communication
 
-**Key Components**:
+**Key components**:
 - `index.html`: Main application interface
 - `static/js/app.js`: Client-side application logic (vanilla JavaScript)
 - Hand-rolled CSS and JavaScript bundled by webpack 5
@@ -122,7 +122,7 @@ PixelProbe is a distributed media corruption detection system that runs as a set
 - Rate limiting
 - CORS handling
 
-**Key Modules**:
+**Key modules**:
 ```
 api/
 +-- scan_routes.py          # Scanning operations
@@ -149,7 +149,7 @@ api/
 - External tool integration
 - Transaction coordination
 
-**Key Services**:
+**Key services**:
 - `ScanService`: Orchestrates media scanning
 - `StatsService`: Calculates statistics
 - `MaintenanceService`: Database maintenance
@@ -170,7 +170,7 @@ api/
 - Audit logging
 - Rate limiting implementation
 
-**Key Functions**:
+**Key functions**:
 - `validate_file_path()`: Prevents directory traversal
 - `safe_subprocess_run()`: Safe command execution (no shell, argument validation)
 - `validate_json_input()`: Input validation decorator
@@ -188,7 +188,7 @@ api/
 - Transaction management
 - Data model mapping
 
-**Key Repositories** (all extend a generic `BaseRepository`):
+**Key repositories** (all extend a generic `BaseRepository`):
 - `ScanRepository`: Scan result operations
 - `ScanStateRepository`: Scan state operations
 - `ConfigurationRepository`: Configuration management
@@ -259,7 +259,7 @@ api/
   - Submit tasks to Celery queue
   - Query database for results
   - Manage user sessions
-- **Key Processes**:
+- **Key processes**:
   - Gunicorn WSGI server
   - Flask application
   - (Scheduler disabled: `SCHEDULER_ENABLED=false` keeps the web container out of the scheduler lock)
@@ -277,7 +277,7 @@ api/
   - Started via `python celery_worker.py`, which consumes the `pixelprobe` queue with `--max-tasks-per-child 1000`, a 2GB `--max-memory-per-child` limit, and `--without-gossip/--without-mingle/--without-heartbeat`
   - Default: 4 concurrent workers
   - Configurable via `CELERY_CONCURRENCY` environment variable
-- **Tools Available**:
+- **Tools available**:
   - FFmpeg for video/audio analysis
   - ImageMagick for image analysis
   - Python PIL for additional image processing
@@ -322,31 +322,31 @@ User Request -> Flask App -> Celery Task -> Redis Queue -> Worker Pool -> Execut
 #### Main queue (`pixelprobe`)
 All tasks use a single queue for simplicity and load balancing.
 
-**Task Types**:
+**Task types**:
 - `parallel_scan_orchestrator`: Directory scan orchestration (discover -> chunk -> fan out)
 - `discover_directory_task`: Parallel directory discovery (bulk-inserts pending rows)
 - `process_chunk_task`: Process FCP path-range chunks (last chunk finalizes the scan)
 - `scan_media_task`: Single-file scans + compatibility shim for queued directory scans
 - `scan_files_task`: Selected-file batch rescans
 - `check_file_exists_task`: File existence checks for cleanup
-- `calculate_file_hash_task`: Hash recalculation for file-changes / integrity checks
+- `calculate_file_hash_task`: Hash recalculation for file-change or integrity checks
 - `run_retention_cleanup`: Data retention cleanup
-- `reload_schedules_task`: Signal schedule reload after create/update/delete
+- `reload_schedules_task`: Signal schedule reload after creating, updating, or deleting schedules
 - `health_check_task`: System health monitoring
 
 ### Task distribution strategy
 
-1. **Chunk-Based Distribution**:
+1. **Chunk-based distribution**:
    - Files are divided into path-range chunks; chunk size adapts to scan size (<=100 files: single chunk, <=1,000: 100/chunk, <=10,000: 500/chunk, larger: 1,000/chunk)
    - Each chunk becomes an independent task
-   - Workers pull chunks from queue as they become available
+   - Workers pull chunks from the queue as they become available
 
-2. **Worker Pool Management**:
+2. **Worker pool management**:
    - Workers are stateless and interchangeable
    - Automatic retry on failure (3 attempts with exponential backoff: 30s, 60s, 120s)
    - `task_acks_late` + `task_reject_on_worker_lost` redeliver tasks lost to a worker crash
 
-3. **Load Balancing**:
+3. **Load balancing**:
    - Workers pull tasks from Redis when ready (pull model, not push)
    - `worker_prefetch_multiplier: 1` means each worker slot takes one task at a time, so long-running chunks never strand queued work behind a busy worker
 
@@ -354,9 +354,9 @@ All tasks use a single queue for simplicity and load balancing.
 
 A directory scan moves through the following steps:
 
-**Step 0: Validate, then claim the scan slot.** The API validates the requested directories first (`pixelprobe/api/scan_launch.py`); any failure after a claim must release it. `claim_scan_slot()` (`pixelprobe/services/scan_engine.py`) then atomically claims the single scan slot with a `SELECT ... FOR UPDATE NOWAIT` row lock on `ScanState`. If another scan is active, or the row lock cannot be acquired, the request returns HTTP 409. On success the orchestrator task is dispatched; if dispatch fails, the claim is released.
+**Step 0: Validate, then claim the scan slot.** The API validates the requested directories first (`pixelprobe/api/scan_launch.py`); any failure after a claim must release it. `claim_scan_slot()` (`pixelprobe/services/scan_engine.py`) then atomically claims the single scan slot with a `SELECT ... FOR UPDATE NOWAIT` row lock on `ScanState`. If another scan is active, or the row lock cannot be acquired, the request returns HTTP 409. On success, the orchestrator task is dispatched; if dispatch fails, the claim is released.
 
-**Step 1: Discovery** (phase `discovering`). The orchestrator launches ONE `discover_directory_task` per configured scan path. Each task walks its directory and bulk-inserts discovered media files as `pending` rows, returning counts only (never file lists). A root whose only walk errors are permission errors on subdirectories is marked `partial`: the readable members are still scanned, and the run finishes with an error so the coverage gap is visible. Any other walk error, a discovery timeout, a rejected root, or an unavailable root marks the root `incomplete`, `unavailable`, or `error`, and the scan aborts without scanning.
+**Step 1: Discovery** (phase `discovering`). The orchestrator launches a single `discover_directory_task` per configured scan path. Each task walks its directory and bulk-inserts discovered media files as `pending` rows, returning counts only (never file lists). A root whose only walk errors are permission errors on subdirectories is marked `partial`: the readable members are still scanned, and the run finishes with an error so the coverage gap is visible. Any other walk error, a discovery timeout, a rejected root, or an unavailable root marks the root `incomplete`, `unavailable`, or `error`, and the scan aborts without scanning.
 
 **Step 2: Chunking** (phase `adding`). `build_scan_chunks()` divides all pending rows into disjoint path-range chunks. Chunk size adapts to scan size:
 
@@ -369,7 +369,7 @@ A directory scan moves through the following steps:
 
 **Step 3: Fan-out** (phase `scanning`). Celery task IDs for every chunk are pre-assigned and committed before dispatch. A fast worker cannot observe an unwritten owner ID, and cancellation checks always have the authoritative ID.
 
-**Step 4: Chunk execution.** Each `process_chunk_task` bulk-claims pending rows in one race-free statement. Ranges are disjoint by construction. The task validates files and commits progress in batches of 100 files.
+**Step 4: Chunk execution.** Each `process_chunk_task` bulk-claims pending rows in a single race-free statement. Ranges are disjoint by construction. The task validates files and commits progress in batches of 100 files.
 
 **Step 5: Heartbeat.** Each chunk task (and each discovery task) runs a daemon heartbeat thread that bumps `ScanState.last_update` every `CHUNK_HEARTBEAT_INTERVAL_SECS` (default 120s). This keeps a scan busy on one large file (30-60+ minutes on a single movie) from being mistaken for a dead one by the stuck-scan sweeper.
 
@@ -420,15 +420,15 @@ Media File -> FFmpeg/ImageMagick -> Analysis Result -> PostgreSQL
 
 Each file is validated in `pixelprobe/media_checker.py` (`PixelProbe.scan_file`):
 
-1. **Format detection**: libmagic reads file metadata and MIME type with a read timeout. An unreadable file is skipped instead of hanging the scan. The file is routed to the matching checker.
+1. **Format detection**: libmagic reads file metadata and MIME type with a read timeout. An unreadable file is skipped rather than hanging the scan. The file is routed to the matching checker.
 
 2. **Data integrity** (all media types, before any decode): an interrupted download or copy leaves a file at its correct length with regions inside it that were never written. Two steps, and only the second decides:
-   - Allocated blocks are compared against nominal size. This is a gate, not a verdict: filesystems with compression or dedup under-allocate healthy files too, so it only decides which files are worth opening
-   - Files below the ratio are queried with `SEEK_HOLE` / `SEEK_DATA`, which reports the regions the filesystem never allocated. This reads no file data and costs a handful of seeks
+   - Allocated blocks are compared against nominal size. This is a gate, not a verdict: filesystems with compression or dedup under-allocate healthy files as well, so it only decides which files are worth opening.
+   - Files below the ratio are queried with `SEEK_HOLE` / `SEEK_DATA`, which reports the regions the filesystem never allocated. This reads no file data and costs a handful of seeks.
 
-   The distinction matters. A valid file can legitimately hold long runs of zero bytes, such as digital silence in PCM audio or flat colour in an uncompressed image, and those bytes were written. Only a real hole means data is absent, and a byte-level test cannot tell the two apart.
+   A valid file can legitimately hold long runs of zero bytes, such as digital silence in PCM audio or flat color in an uncompressed image, and those bytes were written. Only a real hole means data is absent, and a byte-level test cannot tell the two apart.
 
-   A file with unwritten regions is marked **corrupted** and no decode runs. Decoding one produces freeze and frame-count findings that describe the gaps rather than the picture, which is why this check comes first. A filesystem that does not support sparse-region queries yields no verdict rather than a guess. Both thresholds are settings under System > Tunables.
+   A file with unwritten regions is marked **corrupted**, and no decode runs. Decoding one produces freeze and frame-count findings that describe the gaps rather than the picture, which is why this check comes first. A filesystem that does not support sparse-region queries yields no verdict rather than a guess. Both thresholds are settings under System > Tunables.
 
 3. **Images**: PIL verification (`Image.open` + `verify()` and a load test) followed by ImageMagick validation with `-regard-warnings` (warnings treated as errors). ImageMagick timeouts scale with file size.
 
@@ -436,18 +436,18 @@ Each file is validated in `pixelprobe/media_checker.py` (`PixelProbe.scan_file`)
 
 5. **Video**: three passes plus staged deep analysis:
    - ffprobe metadata probe (stream presence, codec, duration)
-   - Full remux validation: FFmpeg reads the ENTIRE file with `-map 0 -c copy -f null -` and aggressive error detection to validate container integrity across all streams
+   - Full remux validation: FFmpeg reads the entire file with `-map 0 -c copy -f null -` and aggressive error detection to validate container integrity across all streams
    - Enhanced corruption analysis, run for every video:
      - **Stage 1 - Frame integrity** (always, warning-only): a demux-only `ffprobe -count_packets` pass is compared against duration and framerate. A mismatch above 5% is confirmed with a full `-count_frames` decode before recording a warning. It is never a corruption verdict because container framerate metadata is unreliable on sparse-video and VFR files.
      - **Stage 2 - Temporal outlier detection** (files > 1GB): sampled decode windows checked for timing anomalies; can mark corrupt or warn
-     - **Stage 3 - Multi-point sampling** (files > 5GB): decodes 10s samples at beginning, middle, and end; NEVER marks a file corrupted (seeking produces FFmpeg-version-dependent false positives), results are informational
-     - **Stage 4 - Strict error detection** (warnings only): `-err_detect crccheck+bitstream+buffer+explode` over the first 30 seconds; findings are container/muxing warnings, never corruption verdicts
+     - **Stage 3 - Multi-point sampling** (files > 5GB): decodes 10s samples at the beginning, middle, and end; never marks a file corrupted (seeking produces FFmpeg-version-dependent false positives); results are informational.
+     - **Stage 4 - Strict error detection** (warnings only): `-err_detect crccheck+bitstream+buffer+explode` over the first 30 seconds; findings are container or muxing warnings, never corruption verdicts
 
-6. **Freeze detection** (videos, separate pass): a full-decode pass through FFmpeg's `freezedetect` filter (with `blackdetect`) finds stretches where the picture stops changing. Finding a freeze is not the verdict, because a held animation cel and a static title card also stop the picture. Each candidate is corroborated against the file itself:
-   - Segments overlapping a black section are dropped first, because a real freeze sticks on picture rather than on a fade
+6. **Freeze detection** (videos, separate pass): a full-decode pass through FFmpeg's `freezedetect` filter (with `blackdetect`) finds stretches where the picture stops changing. Finding a freeze is not the verdict because a held animation cel and a static title card also stop the picture. Each candidate is corroborated against the file itself:
+   - Segments overlapping a black section are dropped first because a real freeze sticks on picture rather than on a fade.
    - A packet probe over the window (a handful of seeks, no decode): if the stream barely has packets where the clock kept running, the segment is **missing content**. The file is marked corrupted.
-   - A decode of just the window: a flood of decoder errors means the picture held because no frames could be produced, which is a **decode failure** and also corruption
-   - A freeze with neither signal stopped on purpose and is discounted, with the reason in the transcript. The exception is a single event running past the uncorroborated minimum (default 60 seconds), which stays a warning so a source that recorded a genuinely stuck picture is not silent
+   - A decode of just the window: a flood of decoder errors means the picture held because no frames could be produced, which is a **decode failure** and also corruption.
+   - A freeze with neither signal stopped on purpose and is discounted, with the reason in the transcript. The exception is a single event running past the uncorroborated minimum (default 60 seconds), which remains a warning so a source that recorded a genuinely stuck picture is not silent.
 
    Reported frozen time counts overlapping events once and is capped at the runtime. The whole pass can be switched off under System > Tunables.
 
@@ -460,7 +460,7 @@ Each file is validated in `pixelprobe/media_checker.py` (`PixelProbe.scan_file`)
 - **Purpose**: Submit tasks, read mirrored scan progress
 - **Redis holds exactly three things**:
   - Celery broker queues and result backend
-  - The `scan_progress:{id}` progress mirror (plain SET/GET)
+  - The `scan_progress:{id}` progress mirror (a hash written with `HSET`)
   - The scheduler lock (`pixelprobe:scheduler:lock`)
 - There is no general cache layer and no pub/sub.
 
@@ -475,13 +475,13 @@ Each file is validated in `pixelprobe/media_checker.py` (`PixelProbe.scan_file`)
 
 ### 3. Celery workers <-> Redis
 - **Protocol**: Redis protocol
-- **Purpose**: Receive tasks, store results, write progress mirror, hold the scheduler lock
+- **Purpose**: Receive tasks, store results, write the progress mirror, hold the scheduler lock
 
 ### 4. Celery workers <-> PostgreSQL
 - **Protocol**: PostgreSQL wire protocol
 - **Purpose**: Store scan results
 - **Connection Strategy**:
-  - Each worker maintains own connection
+  - Each worker maintains its own connection
   - Connection pooling within worker
   - Automatic reconnection on failure
 
@@ -495,7 +495,7 @@ Each file is validated in `pixelprobe/media_checker.py` (`PixelProbe.scan_file`)
 
 ### Scheduler lock
 
-Exactly one process across all containers may run APScheduler. Ownership is claimed via Redis `SET NX` on `pixelprobe:scheduler:lock` with a 60-second TTL. The lock value carries a per-process UUID because hostname and PID are not reliable identities across containers. A heartbeat refreshes the TTL every 30 seconds with an atomic compare-and-expire script. It extends the TTL only while this process still holds the lock. A dead holder is recovered by TTL expiry, which standby processes pick up in their retry loop. Redis is required for scheduler ownership. If the lease is unavailable, dispatch remains paused until it is reacquired. `SCHEDULER_ENABLED=false` keeps a process out of the election entirely, as used for the web container in multi-container deployments.
+Exactly one process across all containers may run APScheduler. Ownership is claimed via Redis `SET NX` on `pixelprobe:scheduler:lock` with a 60-second TTL. The lock value contains a per-process UUID because hostname and PID are not reliable identities across containers. A heartbeat refreshes the TTL every 30 seconds with an atomic compare-and-expire script. It extends the TTL only while this process still holds the lock. A dead holder is recovered by TTL expiry, which standby processes pick up in their retry loop. Redis is required for scheduler ownership. If the lease is unavailable, dispatch remains paused until it is reacquired. `SCHEDULER_ENABLED=false` keeps a process out of the election entirely, as used for the web container in multi-container deployments.
 
 ### Scheduler jobs
 
@@ -505,8 +505,8 @@ The process holding the lock runs these jobs (plus any user-defined scan schedul
 |-------------------------|--------------------|-----------------------------------------------------|
 | `log_retention_cleanup` | cron, daily 03:00  | Delete old `LogEntry` rows per retention policy     |
 | `data_retention_cleanup`| cron, daily 04:00  | Delete old data per retention policy                |
-| `stuck_scan_checker`    | interval, 5 min    | Detect and revive/crash stuck scans                 |
-| `db_schedule_sync`      | interval, 60s      | Re-sync saved schedules from the database via a fingerprint comparison, so schedule create/update/delete in gunicorn workers takes effect without a restart |
+| `stuck_scan_checker`    | interval, 5 min    | Detect and revive or crash stuck scans                 |
+| `db_schedule_sync`      | interval, 60s      | Re-sync saved schedules from the database via a fingerprint comparison, so a schedule created, updated, or deleted in gunicorn workers takes effect without a restart |
 
 ### Startup migration coordination
 
@@ -518,7 +518,7 @@ Database migrations run at startup under a PostgreSQL advisory lock (`pg_try_adv
 
 - Log records are persisted to PostgreSQL as `LogEntry` rows (v2.6.0+), alongside structured logging to stdout
 - `DatabaseLogHandler` writes on a background thread with batch inserts, so logging never blocks request or scan paths
-- Scan/task-level log tagging via Python contextvars: records emitted inside a scan or Celery task carry the scan id
+- Scan-level and task-level log tagging via Python contextvars: records emitted inside a scan or Celery task include the scan ID
 - Celery prefork children reattach a fresh `DatabaseLogHandler` on `worker_process_init` - the handler set up in the parent does not survive the fork
 - Configurable log retention with automatic cleanup (daily 03:00 scheduler job)
 - Log viewer UI with filtering, search, and download
@@ -532,31 +532,31 @@ Database migrations run at startup under a PostgreSQL advisory lock (`pg_try_adv
 | `/health`  | Authenticated   | Application health check with version and timestamp                     |
 
 ### Metrics to monitor
-1. **Queue Depth**: Tasks waiting in Redis
-2. **Worker Utilization**: Active vs idle workers
-3. **Database Connections**: Active connections
-4. **Scan Throughput**: Files/minute
-5. **Error Rate**: Failed tasks
+1. **Queue depth**: Tasks waiting in Redis
+2. **Worker utilization**: Active vs idle workers
+3. **Database connections**: Active connections
+4. **Scan throughput**: Files/minute
+5. **Error rate**: Failed tasks
 
 ## Failure recovery
 
 ### Chunk revival
 
-If a worker dies mid-scan (container restart, queue loss), the stuck-scan sweeper revives the scan instead of crashing it. All of the following must hold:
+If a worker dies mid-scan (container restart, queue loss), the stuck-scan sweeper revives the scan rather than crashing it. All of the following must hold:
 
 - `ScanState.last_update` is staler than `CHUNK_REVIVE_STALENESS_SECS` (default 600s = 5 missed heartbeats)
 - The scan is in phase `scanning` (discovery-phase scans are not revivable - the orchestrator's harvest loop cannot be resumed)
 - Chunk rows are still active for the scan
 - Fewer than 3 revival attempts have been made for this scan
 
-`redispatch_orphaned_chunks()` reclaims each orphaned chunk's unscanned rows back to `pending` and re-queues the chunk. It commits a new Celery task ID before dispatch. A ghost delivery of the old task is then superseded instead of racing the revival.
+`redispatch_orphaned_chunks()` reclaims each orphaned chunk's unscanned rows to `pending` and re-queues the chunk. It commits a new Celery task ID before dispatch. A ghost delivery of the old task is then superseded rather than racing the revival.
 
 ### Stuck scan detection
 
 The sweeper runs every 5 minutes and marks a scan `crashed` when any of these branches fires:
 
 1. No update for more than 30 minutes (the chunk heartbeat means this only fires on true crashes)
-2. No update for more than 5 minutes AND the scan's Celery work is definitively gone (task state terminal and no active chunks)
+2. No update for more than 5 minutes and the scan's Celery work is definitively gone (task state terminal and no active chunks)
 3. Scan started more than 30 minutes ago with no `last_update` at all
 
 The sweeper also finalizes scans whose winning chunk died between chunk-complete and finalization.
@@ -586,32 +586,32 @@ The sweeper also finalizes scans whose winning chunk died between chunk-complete
 
 ### Defense in depth
 
-1. **Input Layer**:
+1. **Input layer**:
    - JSON schema validation (`validate_json_input`)
    - Type checking
    - Length limits
 
-2. **Path Security**:
+2. **Path security**:
    - Whitelist-based validation against configured scan paths
    - Normalized paths and symlink resolution
    - CLI-safe path guards for tool invocations
 
-3. **Command Execution**:
+3. **Command execution**:
    - No shell execution (`safe_subprocess_run`)
    - Argument validation
    - Timeout limits
 
-4. **Outbound Requests (SSRF)**:
+4. **Outbound requests (SSRF)**:
    - `validate_outbound_host` / `validate_safe_url` block private-IP targets for notification and healthcheck URLs
-   - `TRUSTED_INTERNAL_HOSTS` allowlists internal hosts/CIDRs where intended
+   - `TRUSTED_INTERNAL_HOSTS` allowlists internal hosts and CIDRs where intended
 
-5. **API Security**:
+5. **API security**:
    - Authentication required (session login or Bearer API token)
    - Rate limiting per endpoint
-   - Cookie-authenticated writes require CSRF protection, including session login, logout, and setup routes. Bearer-authenticated and internal scheduler requests do not carry a browser cookie and are not subject to cookie CSRF checks.
+   - Cookie-authenticated writes require CSRF protection, including session login, logout, and setup routes. Bearer-authenticated and internal scheduler requests do not include a browser cookie and are not subject to cookie CSRF checks.
 
-6. **Network and Resource Isolation**:
-   - Internal Docker network; no direct external access to Redis/PostgreSQL
+6. **Network and resource isolation**:
+   - Internal Docker network; no direct external access to Redis or PostgreSQL
    - Memory limits per container, plus a 2GB `--max-memory-per-child` cap on worker children
    - Per-tool timeouts sized dynamically from file size and duration
 
@@ -631,7 +631,7 @@ Request -> Rate Limiter -> Auth -> Input Validation
 
 ### Horizontal scaling
 
-1. **Add More Workers**:
+1. **Add more workers**:
 ```yaml
 celery-worker-2:
   image: ttlequals0/pixelprobe:latest
@@ -639,7 +639,7 @@ celery-worker-2:
   scale: 4  # Creates 4 instances
 ```
 
-2. **Increase Worker Concurrency**:
+2. **Increase worker concurrency**:
 ```yaml
 environment:
   CELERY_CONCURRENCY: 8  # Double the workers
@@ -647,7 +647,7 @@ environment:
 
 ### Vertical scaling
 
-1. **Increase Container Resources**:
+1. **Increase container resources**:
 ```yaml
 deploy:
   resources:
@@ -656,7 +656,7 @@ deploy:
       memory: 8G
 ```
 
-2. **Optimize Database**:
+2. **Optimize database**:
 - Increase `shared_buffers`
 - Increase `work_mem`
 - Tune `max_connections`
@@ -664,12 +664,12 @@ deploy:
 ### Concurrency model
 
 - **Directory scans** are distributed as Celery chunk tasks across `CELERY_CONCURRENCY` slots - this is the main scan-throughput knob
-- **Selected-file rescans** use a `ThreadPoolExecutor` bounded by `MAX_WORKERS` (default 10) inside a single task; this is the ONLY place the thread pool is used
+- **Selected-file rescans** use a `ThreadPoolExecutor` bounded by `MAX_WORKERS` (default 10) inside a single task; this is the only place the thread pool is used
 - Chunk sizing is chosen automatically based on scan size (see [Scan lifecycle](#scan-lifecycle)); it is not configurable
 
 ### Caching strategy
 
-- Hash-based change detection: a file whose hash and mtime are unchanged reuses its previous result instead of being re-validated
+- Hash-based change detection: a file whose hash and mtime are unchanged reuses its previous result rather than being re-validated
 - Configuration caching in memory
 - Result pagination for large datasets
 
@@ -686,7 +686,7 @@ Scanner detection, performance, and timeout values are stored in the database an
 
 ### Required
 
-Only one variable is truly required - the app refuses to start without it:
+Only one variable is required - the app refuses to start without it:
 
 | Variable     | Purpose                          |
 |--------------|----------------------------------|
@@ -726,7 +726,7 @@ The root [`docker-compose.yml`](../docker-compose.yml) is the supported deployme
 ### Backend
 - **Framework**: Flask 3.1.3
 - **Database**: SQLAlchemy 2.1.10 on PostgreSQL 18
-- **Task Queue**: Celery 5.7.0 on Valkey 9
+- **Task queue**: Celery 5.7.0 on Valkey 9
 - **Scheduler**: APScheduler 3.11.4
 - **Security**: Flask-Limiter, Flask-WTF, Flask-Login
 
@@ -743,14 +743,14 @@ The root [`docker-compose.yml`](../docker-compose.yml) is the supported deployme
 
 ### Infrastructure
 - **Container**: Docker
-- **Web Server**: Gunicorn
+- **Web server**: Gunicorn
 
 ## Extension points
 
 ### Adding new file types
 
 1. Add the extension to the canonical lists in `pixelprobe/constants.py` (`VIDEO_EXTENSIONS`, `IMAGE_EXTENSIONS`, `AUDIO_EXTENSIONS`) - never duplicate them elsewhere
-2. Add a detection method if the type needs one
+2. Add a detection method if the type requires one
 3. Update statistics queries
 
 ### Adding new scanners
