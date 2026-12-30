@@ -141,6 +141,36 @@ class TestDiscoveryMembership:
             assert members == set(paths[:2] + [discovery_error_path])
             assert ScanResult.query.filter_by(file_path=discovery_error_path).one().scan_status == 'error'
 
+    def test_policy_skipped_row_returns_to_pending_on_rediscovery(self, app, db, tmp_path):
+        with app.app_context():
+            policy_path = str(tmp_path / 'policy.mkv')
+            other_path = str(tmp_path / 'other.mkv')
+            for path in (policy_path, other_path):
+                with open(path, 'wb') as media:
+                    media.write(b'media')
+            db.session.add_all([
+                ScanResult(file_path=policy_path, scan_status='skipped',
+                           error_message='Excluded by current scan policy',
+                           scan_date=datetime.now(timezone.utc)),
+                ScanResult(file_path=other_path, scan_status='skipped',
+                           error_message='Skipped by operator'),
+                ScanState(scan_id='rediscover-skipped', force_rescan=False),
+            ])
+            db.session.commit()
+
+            add_files_batch_to_db([policy_path, other_path], scan_id='rediscover-skipped')
+
+            row = ScanResult.query.filter_by(file_path=policy_path).one()
+            assert row.scan_status == 'pending'
+            assert row.error_message is None
+            assert row.scan_date is None
+            members = {member.file_path for member in ScanRunFile.query.filter_by(
+                scan_id='rediscover-skipped').all()}
+            assert members == {policy_path}
+            other = ScanResult.query.filter_by(file_path=other_path).one()
+            assert other.scan_status == 'skipped'
+            assert other.error_message == 'Skipped by operator'
+
     def test_forced_discovery_members_all_inventory_and_is_idempotent(self, app, db, tmp_path):
         with app.app_context():
             paths = [str(tmp_path / name) for name in ('done.mkv', 'error.mkv', 'processing.mkv')]

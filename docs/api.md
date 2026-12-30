@@ -459,7 +459,7 @@ Cancel the currently running scan.
 GET /api/stats
 ```
 
-Get overall statistics about scanned files.
+Get overall statistics about scanned files. `skipped_files` counts files marked `skipped`, such as files excluded by the current scan policy after they were queued.
 
 Duplicate statistics use the same inventory groups as `duplicate_mode` filtering:
 
@@ -482,6 +482,7 @@ The six duplicate count fields are numbers when a summary is ready and `null` wh
   "total_files": 1000,
   "completed_files": 950,
   "pending_files": 50,
+  "skipped_files": 4,
   "scanning_files": 0,
   "error_files": 5,
   "corrupted_files": 10,

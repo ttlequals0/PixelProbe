@@ -179,6 +179,16 @@ class TestStatsEndpoints:
         # Should count our mock data
         assert data['total_files'] >= 1
 
+    def test_stats_report_skipped_files(self, authenticated_client, db):
+        db.session.add(ScanResult(file_path='/test/skipped.mp4', file_size=1,
+                                  scan_status='skipped'))
+        db.session.commit()
+
+        response = authenticated_client.get('/api/stats')
+
+        assert response.status_code == 200
+        assert response.get_json()['skipped_files'] == 1
+
     def test_completed_marked_good_warning_is_healthy(self, authenticated_client, db):
         result = ScanResult(
             file_path='/test/marked-good-warning.mp4', file_size=1,

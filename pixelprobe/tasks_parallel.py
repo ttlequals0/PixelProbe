@@ -42,7 +42,8 @@ from pixelprobe.services.scan_engine import (
     build_scan_chunks, claim_scan_slot, finalize_scan,
     maybe_finalize_scan, sync_progress_from_chunks
 )
-from pixelprobe.services.scan_reporting import add_files_batch_to_db, seed_pending_run_members
+from pixelprobe.services.scan_reporting import (
+    EXCLUDED_BY_POLICY_MESSAGE, add_files_batch_to_db, seed_pending_run_members)
 from pixelprobe.utils.helpers import (batch_process, env_int, classify_path_existence,
                                       PATH_ABSENT, PATH_EXISTS)
 from pixelprobe.utils.paths import is_path_excluded, is_path_under
@@ -118,7 +119,7 @@ def _claim_chunk_members(scan_id, first_path, last_path, checker):
         if not checker._is_supported_file(member.file_path):
             member.status = 'skipped'
             member.outcome = 'excluded'
-            member.error_message = 'Excluded by current scan policy'
+            member.error_message = EXCLUDED_BY_POLICY_MESSAGE
             member.completed_at = now
             if member.scan_result_id is not None:
                 excluded_result_ids.append(member.scan_result_id)
@@ -151,7 +152,7 @@ def _claim_chunk_members(scan_id, first_path, last_path, checker):
             ScanResult.scan_status == 'pending',
         ).update({
             'scan_status': 'skipped',
-            'error_message': 'Excluded by current scan policy',
+            'error_message': EXCLUDED_BY_POLICY_MESSAGE,
             'scan_date': now,
         }, synchronize_session=False)
     # Run members track queue activity; global results change after decoding.

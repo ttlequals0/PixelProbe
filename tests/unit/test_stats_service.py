@@ -38,7 +38,7 @@ class TestStatsService:
         """Test successful file statistics retrieval"""
         # Mock database result
         mock_result = MagicMock()
-        mock_result.__getitem__.side_effect = lambda x: [100, 80, 10, 5, 5, 15, 85, 3, 2][x]
+        mock_result.__getitem__.side_effect = lambda x: [100, 80, 10, 5, 5, 15, 85, 3, 2, 7][x]
         
         mock_db.session.execute.return_value.fetchone.return_value = mock_result
         
@@ -53,6 +53,7 @@ class TestStatsService:
         assert stats['healthy_files'] == 85
         assert stats['marked_as_good'] == 3
         assert stats['warning_files'] == 2
+        assert stats['skipped_files'] == 7
         counts, status, mocked = duplicate_stats
         assert {key: stats[key] for key in counts} == counts
         assert stats['duplicate_status'] == status
