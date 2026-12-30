@@ -494,7 +494,7 @@ class TestChunkOutcomeAndPolicy:
             assert member.is_corrupted is None
             assert member.outcome == 'unreadable'
 
-    def test_current_exclusion_skips_member_before_decode(self, tp, app, db, tmp_path):
+    def test_current_exclusion_marks_inventory_skipped_before_decode(self, tp, app, db, tmp_path):
         with app.app_context():
             (file_path,) = _authorized_media_root(db, tmp_path, 'withdrawn.mkv')
             _add_pending(db, [file_path], scan_id='scan-withdrawn')
@@ -511,7 +511,9 @@ class TestChunkOutcomeAndPolicy:
             row = ScanResult.query.filter_by(file_path=file_path).first()
             assert member.status == 'skipped'
             assert member.outcome == 'excluded'
-            assert row.scan_status == 'pending'
+            assert row.scan_status == 'skipped'
+            assert row.error_message == 'Excluded by current scan policy'
+            assert row.scan_date is not None
 
 
 class TestDiscoveryContainment:

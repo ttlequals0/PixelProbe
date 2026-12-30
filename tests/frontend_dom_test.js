@@ -708,6 +708,50 @@ async function verifyViewer() {
 });
 
 (async () => {
+  const pendingWindow = makeTableWindow();
+  const pendingButton = new JSDOM(fs.readFileSync('templates/index.html', 'utf8'))
+    .window.document.querySelector('[data-action="scanPending"]');
+  assert.ok(pendingButton);
+  assert.ok(pendingButton.classList.contains('admin-only'));
+
+  const count = pendingWindow.document.createElement('div');
+  count.id = 'pending-files';
+  count.textContent = '484 130';
+  pendingWindow.document.body.appendChild(count);
+  let confirmation;
+  let scanCalls = 0;
+  let notification;
+  const instance = {
+    showConfirmModal: async (_title, message) => {
+      confirmation = message;
+      return true;
+    },
+    api: {
+      getScanStatus: async () => ({ is_scanning: false }),
+      scanPending: async () => {
+        scanCalls++;
+        return { scan_id: 'pending-run', message: 'Pending files scan queued' };
+      }
+    },
+    progress: {
+      startMonitoring: type => assert.equal(type, 'scan')
+    },
+    showNotification: message => { notification = message; }
+  };
+  await pendingWindow.__PixelProbeApp.prototype.scanPending.call(instance);
+  assert.match(confirmation, /484,130/);
+  assert.equal(scanCalls, 1);
+  assert.equal(notification, 'Pending files scan queued');
+
+  instance.showConfirmModal = async () => false;
+  await pendingWindow.__PixelProbeApp.prototype.scanPending.call(instance);
+  assert.equal(scanCalls, 1, 'cancelled confirmation must not launch a scan');
+})().catch((error) => {
+  process.exitCode = 1;
+  throw error;
+});
+
+(async () => {
   const payload = 'Stored "value" <img src=x onerror=alert(1)>';
   const componentDom = new JSDOM(`
     <div id="schedules-list"></div><div id="excluded-paths-list"></div>

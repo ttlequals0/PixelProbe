@@ -112,6 +112,7 @@ def _claim_chunk_members(scan_id, first_path, last_path, checker):
         ScanRunFile.status == 'pending',
     ).with_for_update().all())
     claimed_ids = []
+    excluded_result_ids = []
     now = datetime.now(timezone.utc)
     for member in members:
         if not checker._is_supported_file(member.file_path):
@@ -119,6 +120,8 @@ def _claim_chunk_members(scan_id, first_path, last_path, checker):
             member.outcome = 'excluded'
             member.error_message = 'Excluded by current scan policy'
             member.completed_at = now
+            if member.scan_result_id is not None:
+                excluded_result_ids.append(member.scan_result_id)
             continue
         try:
             resolve_authorized_media_file(
@@ -142,6 +145,15 @@ def _claim_chunk_members(scan_id, first_path, last_path, checker):
         member.claimed_at = now
         if member.scan_result_id is not None:
             claimed_ids.append(member.scan_result_id)
+    if excluded_result_ids:
+        ScanResult.query.filter(
+            ScanResult.id.in_(excluded_result_ids),
+            ScanResult.scan_status == 'pending',
+        ).update({
+            'scan_status': 'skipped',
+            'error_message': 'Excluded by current scan policy',
+            'scan_date': now,
+        }, synchronize_session=False)
     # Run members track queue activity; global results change after decoding.
     db.session.commit()
     return claimed_ids

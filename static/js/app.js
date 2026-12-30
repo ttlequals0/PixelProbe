@@ -419,6 +419,13 @@ class APIClient {
         });
     }
 
+    async scanPending() {
+        return this.request('/force-scan-pending', {
+            method: 'POST',
+            body: JSON.stringify({})
+        });
+    }
+
     async scanFile(fileId) {
         return this.request('/scan-file', {
             method: 'POST',
@@ -1221,7 +1228,7 @@ class ProgressManager {
     
     updateScanButtons(isScanning) {
         // Update all Start Scan buttons
-        const scanButtons = document.querySelectorAll('[data-action="startScan"]');
+        const scanButtons = document.querySelectorAll('[data-action="startScan"], [data-action="scanPending"]');
         scanButtons.forEach(button => {
             button.disabled = isScanning;
             if (isScanning) {
@@ -2980,6 +2987,42 @@ class PixelProbeApp {
         } catch (error) {
             const detail = error && error.message ? ` (${error.message})` : '';
             this.showNotification(`Failed to start scan${detail}`, 'error');
+        }
+    }
+
+    async scanPending() {
+        const pendingCount = Number(
+            (document.getElementById('pending-files')?.textContent || '0').replace(/[^\d]/g, '')
+        );
+        if (pendingCount === 0) {
+            this.showNotification('No pending files to scan', 'info');
+            return;
+        }
+
+        const confirmed = await this.showConfirmModal(
+            'Scan Pending Files',
+            `Start a scan of all ${pendingCount.toLocaleString()} pending files? This can take a long time.`,
+            { confirmText: 'Start Pending Scan' }
+        );
+        if (!confirmed) return;
+
+        try {
+            const status = await this.api.getScanStatus();
+            if (status.is_scanning) {
+                this.showNotification('A scan is already in progress', 'warning');
+                return;
+            }
+
+            const result = await this.api.scanPending();
+            if (result.scan_id) {
+                this.progress.operationType = 'scan';
+                this.progress._scanStartedAt = Date.now();
+                this.progress.startMonitoring('scan');
+            }
+            this.showNotification(result.message || 'Pending scan queued', 'success');
+        } catch (error) {
+            const detail = error && error.message ? ` (${error.message})` : '';
+            this.showNotification(`Failed to start pending scan${detail}`, 'error');
         }
     }
 
@@ -5826,7 +5869,7 @@ function bindTemplateActions() {
         if (version) version.textContent = `v${data.version}`;
     }).catch(() => {});
     const actions = {
-        showApiDocs: () => app.showApiDocs(), startScan: () => app.startScan(), cleanupOrphaned: () => app.cleanupOrphaned(),
+        showApiDocs: () => app.showApiDocs(), startScan: () => app.startScan(), scanPending: () => app.scanPending(), cleanupOrphaned: () => app.cleanupOrphaned(),
         checkFileChanges: () => app.checkFileChanges(), showSchedules: () => app.showSchedules(), showExclusions: () => app.showExclusions(),
         showSystemStats: () => app.showSystemStats(), showTrends: () => app.showTrends(), showScanReports: () => app.showScanReports(),
         showLogs: () => app.showLogs(), showTunables: () => app.showTunables(), cancelCurrentOperation: () => app.cancelCurrentOperation(),
