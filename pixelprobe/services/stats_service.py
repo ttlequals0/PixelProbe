@@ -36,7 +36,8 @@ class StatsService:
                         SUM(CASE WHEN is_corrupted = TRUE AND marked_as_good IS NOT TRUE AND scan_status = 'completed' AND (scan_tool IS NULL OR scan_tool NOT IN ('error', 'unsupported')) THEN 1 ELSE 0 END) as corrupted_files,
                         SUM(CASE WHEN (marked_as_good = TRUE OR ((is_corrupted = FALSE OR is_corrupted IS NULL) AND (has_warnings = FALSE OR has_warnings IS NULL))) AND scan_status = 'completed' AND (scan_tool IS NULL OR scan_tool NOT IN ('error', 'unsupported')) THEN 1 ELSE 0 END) as healthy_files,
                         SUM(CASE WHEN marked_as_good = TRUE THEN 1 ELSE 0 END) as marked_as_good,
-                        SUM(CASE WHEN has_warnings = TRUE AND marked_as_good IS NOT TRUE AND (is_corrupted = FALSE OR is_corrupted IS NULL) AND scan_status = 'completed' AND (scan_tool IS NULL OR scan_tool NOT IN ('error', 'unsupported')) THEN 1 ELSE 0 END) as warning_files
+                        SUM(CASE WHEN has_warnings = TRUE AND marked_as_good IS NOT TRUE AND (is_corrupted = FALSE OR is_corrupted IS NULL) AND scan_status = 'completed' AND (scan_tool IS NULL OR scan_tool NOT IN ('error', 'unsupported')) THEN 1 ELSE 0 END) as warning_files,
+                        SUM(CASE WHEN scan_status = 'skipped' THEN 1 ELSE 0 END) as skipped_files
                     FROM scan_results
                 """)
             ).fetchone()
@@ -52,6 +53,7 @@ class StatsService:
                 'healthy_files': stats[6] or 0,
                 'marked_as_good': stats[7] or 0,
                 'warning_files': stats[8] or 0,
+                'skipped_files': stats[9] or 0,
                 **duplicate_statistics(duplicate_status),
                 'duplicate_status': duplicate_status,
             }
@@ -191,6 +193,7 @@ class StatsService:
             total_files = ScanResult.query.count()
             completed_files = ScanResult.query.filter_by(scan_status='completed').count()
             pending_files = ScanResult.query.filter_by(scan_status='pending').count()
+            skipped_files = ScanResult.query.filter_by(scan_status='skipped').count()
             scanning_files = ScanResult.query.filter_by(scan_status='scanning').count()
             error_files = ScanResult.query.filter(
                 ScanResult.scan_status.in_(['error', 'failed', 'unreadable']) |
@@ -237,6 +240,7 @@ class StatsService:
                 'healthy_files': healthy_files,
                 'marked_as_good': marked_as_good,
                 'warning_files': warning_files,
+                'skipped_files': skipped_files,
                 **duplicate_statistics(duplicate_status),
                 'duplicate_status': duplicate_status,
             }

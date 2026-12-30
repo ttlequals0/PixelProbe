@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 # ScanState.scan_type -> ScanReport.scan_type
 _REPORT_SCAN_TYPE = {'full': 'full_scan', 'pending': 'pending_scan'}
 
+EXCLUDED_BY_POLICY_MESSAGE = 'Excluded by current scan policy'
+
 
 def create_scan_report(scan_state: ScanState, scan_type: str = None, commit: bool = True):
     """Create a ScanReport from a finished scan state and send the
@@ -209,6 +211,14 @@ def add_files_batch_to_db(file_paths: List[str], scan_id: str = None) -> Tuple[i
             db.session.commit()
 
     if scan_id and file_paths:
+        # Discovery passes only policy-approved paths, so a policy-skipped row is eligible again
+        ScanResult.query.filter(
+            ScanResult.file_path.in_(file_paths),
+            ScanResult.scan_status == 'skipped',
+            ScanResult.error_message == EXCLUDED_BY_POLICY_MESSAGE,
+        ).update({'scan_status': 'pending', 'error_message': None, 'scan_date': None},
+                 synchronize_session=False)
+        db.session.flush()
         scan_state = ScanState.query.filter_by(scan_id=scan_id).first()
         force_rescan = bool(scan_state and scan_state.force_rescan)
         rows_query = ScanResult.query.filter(ScanResult.file_path.in_(file_paths))

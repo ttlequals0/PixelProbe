@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.10.17] - 2026-12-30
+
+### Added
+
+- A "Scan Pending" button in the page header lets admins queue only files with pending status, using `POST /api/force-scan-pending`.
+
+### Changed
+
+- The statistics payload includes `skipped_files`, the number of files with `skipped` status.
+
+### Fixed
+
+- If an exclusion added after discovery covers a pending file, the file is now marked `skipped` rather than remaining pending indefinitely.
+- A file skipped due to the current scan policy returns to pending when a subsequent scan discovers it again, so it is scanned once the exclusion is removed. Files skipped for other reasons remain unchanged.
+
 ## [2.10.16] - 2026-12-29
 
 ### Fixed
