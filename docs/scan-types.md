@@ -15,16 +15,16 @@ PixelProbe has several scan types for different corruption-detection workflows.
 
 **How it works**:
 1. **Phase 1 - discovery**: Recursively walks through all specified directories to find media files
-2. **Phase 2 - adding**: Adds discovered files to database, checks for duplicates
+2. **Phase 2 - adding**: Adds discovered files to the database, checks for duplicates
 3. **Phase 3 - scanning**: Splits the work into chunks and distributes them across all available Celery workers; each chunk performs corruption detection with FFmpeg, PIL/Pillow, and ImageMagick
 
 **Features**:
 - Discovers all media files in specified paths
-- Adds new files to database
+- Adds new files to the database
 - Updates existing file records
 - Performs deep corruption checking
 - Chunk-distributed across Celery workers with per-chunk progress tracking
-- Supports force_rescan option to re-check previously scanned files
+- Supports the force_rescan option to re-check previously scanned files
 
 **Deprecated alias**: `POST /api/scan-parallel` runs the identical chunk-distributed engine and differs only in response shape. It is kept for API compatibility and will be removed in a future major release; use `/api/scan`.
 
@@ -46,14 +46,14 @@ POST /api/scan
 - Selective scanning of unprocessed files
 
 **How it works**:
-1. Queries database for files with `scan_status='pending'`
-2. Skips discovery phase (uses existing database records)
+1. Queries the database for files with `scan_status='pending'`
+2. Skips the discovery phase (uses existing database records)
 3. Performs corruption detection on pending files only
-4. Updates status to 'completed' with corruption results
+4. Updates the status to 'completed' with corruption results
 
 **Features**:
 - No directory walking needed
-- Efficient for processing backlog
+- Efficient for processing the backlog
 - Preserves existing scan results
 - Can be interrupted and resumed
 
@@ -95,10 +95,10 @@ POST /api/file-changes
 **When to use**:
 - After deleting media files
 - Regular database maintenance
-- To keep database in sync with filesystem
+- To keep the database in sync with the filesystem
 
 **How it works**:
-1. **Phase 1 - identify orphans**: Checks each database entry against filesystem
+1. **Phase 1 - identify orphans**: Checks each database entry against the filesystem
 2. **Phase 2 - confirmation**: Checks directory and parent evidence before deciding whether a missing file is proven deleted
 3. **Phase 3 - cleanup**: Removes only database entries that the run can prove are orphaned
 
@@ -122,7 +122,7 @@ POST /api/cleanup-orphaned
 - Manual file verification
 
 **How it works**:
-1. Validates file exists and is a media file
+1. Validates that the file exists and is a media file
 2. Saves a run and task intent, then queues validation
 3. Returns `scan_id` and `task_id` when the request is accepted
 4. Polls scan status or the completed report for the terminal observation
@@ -144,7 +144,7 @@ POST /api/scan-file
 ### 6. Scheduled scan (`scheduled`)
 **Purpose**: Automated scanning at configured intervals
 **When to use**:
-- Nightly/weekly maintenance
+- Nightly or weekly maintenance
 - Automated monitoring
 - Hands-free operation
 
@@ -175,12 +175,12 @@ All directory scans run in three phases:
 - Walks directories to find media files
 - Filters by supported extensions
 - Excludes configured paths
-- Builds list of files to process
+- Builds the list of files to process
 
 ### Phase 2: adding
-- Adds discovered files to database
+- Adds discovered files to the database
 - Checks for duplicates
-- Sets initial status to 'pending'
+- Sets the initial status to 'pending'
 - Updates file metadata
 
 ### Phase 3: scanning
@@ -199,10 +199,10 @@ All directory scans run in three phases:
 - **Selective scanning**: Use pending scan
 
 ### Resource usage
-- **Full scans**: High CPU/IO usage
+- **Full scans**: High CPU and IO usage
 - **File changes**: Moderate usage
 - **Orphan cleanup**: Low usage
-- **Pending scan**: Depends on pending count
+- **Pending scan**: Depends on the pending count
 
 ### Optimization tips
 - Use force_rescan sparingly; it re-checks files that already have results.
@@ -216,7 +216,7 @@ Files can have the following scan statuses:
 - `scanning`: Currently being processed
 - `completed`: Scan finished successfully
 - `error`: Scan failed with error
-- `skipped`: File skipped - rare; only set by the scan recovery path, not by normal scans
+- `skipped`: File skipped (rare; only set by the scan recovery path, not by normal scans)
 
 ## Scan reports
 
@@ -233,7 +233,7 @@ New reports keep immutable `ScanRunFile` membership and the observed file outcom
 ### Video files (FFmpeg)
 - Decodes video streams
 - Checks for codec errors
-- Validates container format
+- Validates the container format
 - Detects truncated files
 - Reports specific error types
 
@@ -249,7 +249,7 @@ New reports keep immutable `ScanRunFile` membership and the observed file outcom
 
 ## Failure types
 
-Every scanned file lands on exactly one verdict, graded by what the evidence proves.
+Every scanned file receives exactly one verdict, graded by what the evidence proves.
 
 ### Healthy
 The file decoded and validated. Benign decoder noise does not change this: NAL unit warnings, DTS/PTS timestamp warnings, and ffmpeg 8 Opus EOF parse notices all appear on files that play perfectly.
@@ -291,7 +291,7 @@ These are real observations, not defects. PixelProbe discounts them and records 
 | Finding | Why it is discounted |
 |---|---|
 | Freeze over a black section | Fades and transitions hold black. A real freeze sticks on picture |
-| Uncorroborated freeze | The picture stopped, the packets are present, and the frames decode. Title cards, end plates and held animation drawings all look like this, and so does any deliberate stillness. Only a stretch past the uncorroborated minimum is reported |
+| Uncorroborated freeze | The picture stopped, the packets are present, and the frames decode. Title cards, end plates, and held animation drawings all look like this, and so does any deliberate stillness. Only a stretch past the uncorroborated minimum is reported |
 | Under-allocation without gaps | Filesystems with compression or dedup store a healthy file in fewer blocks than its size. Only genuinely unallocated regions produce a verdict, so written zero bytes such as digital silence never count |
 
 ## API response examples

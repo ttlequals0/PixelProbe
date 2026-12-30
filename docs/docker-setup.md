@@ -33,11 +33,11 @@ services:
 
 ## Environment variables
 
-The project `.env` file supplies values for substitutions in Compose. It does not automatically add every value to the container environment. The root Compose file forwards only the variables listed under each service's `environment` section. If a service also has `env_file`, entries under `environment` take precedence. Removing a default-valued `environment` entry can expose a value with the same name in `env_file`; check for conflicts before dropping defaults. See the [Compose services reference](https://docs.docker.com/reference/compose-file/services/).
+The project `.env` file supplies values for substitutions in Compose. It does not automatically add every value to the container environment. The root Compose file forwards only the variables listed under each service's `environment` section. If a service also has `env_file`, entries under `environment` take precedence. Removing a default-valued `environment` entry can expose a value with the same name in `env_file`; verify that there are no conflicts before dropping defaults. See the [Compose services reference](https://docs.docker.com/reference/compose-file/services/).
 
 After changing a value used by Compose, run `docker compose up -d` to recreate containers whose configuration changed. `docker compose restart` restarts existing containers and does not apply new environment or Compose settings, as described in the [`docker compose restart` reference](https://docs.docker.com/reference/cli/docker/compose/restart/).
 
-The restart policy handles a stopped process. A failed healthcheck marks a running container unhealthy; it does not trigger the restart policy or stop an active scan by itself. Healthchecks are status signals for operators and dependent services. See Docker's [restart policy documentation](https://docs.docker.com/engine/containers/start-containers-automatically/).
+The restart policy handles a stopped process. A failed healthcheck marks a running container unhealthy; it does not trigger the restart policy or automatically stop an active scan. Healthchecks are status signals for operators and dependent services. See Docker's [restart policy documentation](https://docs.docker.com/engine/containers/start-containers-automatically/).
 
 ## Container responsibilities
 
@@ -47,7 +47,7 @@ Stores all persistent data: scan results and metadata, file corruption status, u
 
 ### Redis container
 
-Carries the Celery task queue: task messages, worker coordination, result caching, and progress updates.
+Contains the Celery task queue: task messages, worker coordination, result caching, and progress updates.
 
 ### Web application container
 
@@ -55,7 +55,7 @@ Serves the dashboard and REST API on port 5000, handles user authentication, rep
 
 ### Celery worker container
 
-Does the actual scanning: corruption detection, parallel file discovery, batch processing, and cleanup. It runs FFmpeg for video/audio, and ImageMagick plus Python PIL for images.
+Does the actual scanning: corruption detection, parallel file discovery, batch processing, and cleanup. It runs FFmpeg for video and audio, and ImageMagick plus Python PIL for images.
 
 ## Scaling options
 
@@ -72,7 +72,7 @@ celery-worker:
 
 Note: remove the `container_name:` line before using `replicas` or `docker compose up --scale`. Container names must be unique, so a fixed name prevents more than one instance from starting.
 
-Or increase concurrency in a single container:
+Alternatively, increase concurrency in a single container:
 
 ```yaml
 environment:
@@ -85,14 +85,14 @@ Adjust these settings based on your system. They are operator starting points, n
 
 | Setting | Default | Description | Recommendation |
 |---------|---------|-------------|----------------|
-| CELERY_CONCURRENCY | 4 | Concurrent Celery tasks per container | Budget roughly 1 CPU and 2 GB RAM per slot (the worker recycles children at --max-memory-per-child, about 1.9 GiB); raise only if the container has matching cpus/memory limits |
-| MAX_WORKERS | 10 | Threads for selected-file rescans only (Scan Selected); does not affect directory scans, which scale with CELERY_CONCURRENCY | Each thread holds one PostgreSQL connection. Leave at 10; raise toward 16-24 only for large hand-picked rescans with max_connections headroom. Not a function of CPU cores |
-| BATCH_SIZE | 100 | Legacy media-checker discovery lookup batch | Leave at 100. It does not control parallel discovery inserts or scan chunk commits. |
+| CELERY_CONCURRENCY | 4 | Concurrent Celery tasks per container | Budget about 1 CPU and 2 GB RAM per slot (the worker recycles children at --max-memory-per-child, about 1.9 GiB); increase only if the container has matching cpus/memory limits |
+| MAX_WORKERS | 10 | Threads for selected-file rescans only (Scan Selected); does not affect directory scans, which scale with CELERY_CONCURRENCY | Each thread holds one PostgreSQL connection. Leave at 10; increase toward 16-24 only for large hand-picked rescans with max_connections headroom. Not a function of CPU cores |
+| BATCH_SIZE | 100 | Legacy media-checker batch for discovery lookups | Leave at 100. It does not control parallel discovery inserts or scan chunk commits. |
 | REDIS_MAX_MEMORY | 2gb | Task queue memory | 1-4gb for large libraries |
 
 ### PostgreSQL tuning
 
-There is no PixelProbe environment variable for PostgreSQL memory; tune the database on the `postgres` service itself, for example:
+There is no PixelProbe environment variable for PostgreSQL memory; tune the database on the `postgres` service, for example:
 
 ```yaml
 postgres:
@@ -185,7 +185,7 @@ The root Compose file runs both application services as the same configured user
 
 `SCAN_PATHS` is synced into the database at web startup, and both services use it for path authorization. Recreate both services after changing it. Existing active database paths remain in use, so disable old roots in the UI if they should no longer be scanned.
 
-Files such as `.mount-ok` used by host healthchecks are not read by the scanner and do not guard scan roots. For PixelProbe's mount identity check, set `require_mount` on a scan-path configuration; see [Required mount policy](operational-evidence.md#required-mount-policy).
+Files that host healthchecks use, such as `.mount-ok`, are not read by the scanner and do not guard scan roots. For PixelProbe's mount identity check, set `require_mount` on a scan-path configuration; see [Required mount policy](operational-evidence.md#required-mount-policy).
 
 ```yaml
 services:
@@ -204,12 +204,12 @@ id -u  # Shows UID (typically 1000)
 id -g  # Shows GID (typically 1000)
 ```
 
-Or use environment variables:
+Alternatively, use environment variables:
 ```yaml
 user: "${PUID:-10001}:${PGID:-10001}"
 ```
 
-If the web app and Celery worker run as different users, the worker may not read the mounted media directories. The root Compose file also uses `create_host_path: false`, so a missing host directory fails at startup instead of being created as a directory.
+If the web app and Celery worker run as different users, the worker may not read the mounted media directories. The root Compose file also uses `create_host_path: false`, so a missing host directory fails at startup rather than being created as a directory.
 
 ### Database persistence
 
@@ -220,7 +220,7 @@ volumes:
   postgres_data:  # Persists across container restarts
 ```
 
-To backup:
+To back up:
 ```bash
 docker exec pixelprobe-postgres pg_dump -U pixelprobe pixelprobe > backup.sql
 ```
@@ -235,14 +235,14 @@ pixelprobe:5000 <-> redis:6379 <-> celery-worker
        +------> postgres:5432 <--------+
 ```
 
-- Web app submits tasks to Redis
-- Workers pull tasks from Redis
-- Both web and workers write to PostgreSQL
+- The web app submits tasks to Redis.
+- Workers pull tasks from Redis.
+- Both the web app and workers write to PostgreSQL.
 
 ## Starting the system
 
-1. Create your `.env` file with passwords
-2. Update volume mounts to your media paths
+1. Create your `.env` file with passwords.
+2. Update volume mounts to your media paths.
 3. Start the system:
 
 ```bash
@@ -279,28 +279,28 @@ docker exec pixelprobe-postgres psql -U pixelprobe -c "SELECT count(*) FROM pg_s
 ## Troubleshooting
 
 ### Workers not processing
-1. Check Redis is running: `docker compose ps redis`
+1. Check that Redis is running: `docker compose ps redis`
 2. Check worker logs: `docker compose logs celery-worker`
-3. Verify queue: `docker exec pixelprobe-redis valkey-cli LLEN pixelprobe`
+3. Verify the queue: `docker exec pixelprobe-redis valkey-cli LLEN pixelprobe`
 
 ### Database connection issues
-1. Check PostgreSQL is healthy: `docker compose ps postgres`
-2. Test connection: `docker exec pixelprobe-postgres pg_isready`
-3. Check password in `.env` file
+1. Check that PostgreSQL is healthy: `docker compose ps postgres`
+2. Test the connection: `docker exec pixelprobe-postgres pg_isready`
+3. Verify the password in the `.env` file.
 
 ### High memory usage
-1. Reduce CELERY_CONCURRENCY
-2. Confirm OUTPUT_ROTATION_ENABLED is not disabled (it defaults to true)
-3. Lower REDIS_MAX_MEMORY
-4. BATCH_SIZE has no real memory effect - it only batches database lookups during file discovery
+1. Reduce CELERY_CONCURRENCY.
+2. Confirm that OUTPUT_ROTATION_ENABLED is not disabled (it defaults to true).
+3. Lower REDIS_MAX_MEMORY.
+4. BATCH_SIZE has no real memory effect; it batches only database lookups during file discovery.
 
 ## Security considerations
 
-1. Use strong passwords in the `.env` file
-2. Mount media as read-only (`:ro` flag)
-3. Don't expose ports unless needed (remove `ports:` sections)
-4. Use a firewall if exposing ports
-5. Review published versions periodically and update image tags intentionally
+1. Use strong passwords in the `.env` file.
+2. Mount media as read-only (`:ro` flag).
+3. Do not expose ports unless needed (remove `ports:` sections).
+4. Use a firewall if exposing ports.
+5. Review published versions periodically and update image tags intentionally.
 
 ## Backup strategy
 
@@ -321,20 +321,20 @@ tar -czf pixelprobe_config_$(date +%Y%m%d).tar.gz docker-compose.yml .env
 
 ## Upgrade process
 
-1. Backup database
+1. Back up the database.
 2. Stop containers: `docker compose down`
-3. Update image version in `docker-compose.yml`
-4. Pull new image: `docker compose pull`
+3. Update the image version in `docker-compose.yml`
+4. Pull the new image: `docker compose pull`
 5. Start containers: `docker compose up -d`
 6. Check logs: `docker compose logs -f`
 
 ## PostgreSQL 15 to 18 migration (required for v2.7.0+)
 
-Starting with v2.7.0 the compose file defaults to `postgres:18-alpine`. PostgreSQL data directories are not portable across major versions. A `postgres_data` volume created by PostgreSQL 15 will refuse to start on the 18 image and the container will crash-loop with a version mismatch error. Migrate before switching to the new compose file. If you are not ready to migrate, pin `image: postgres:15-alpine`; the app works with both versions.
+Starting with v2.7.0, the compose file defaults to `postgres:18-alpine`. PostgreSQL data directories are not portable across major versions. A `postgres_data` volume created by PostgreSQL 15 will refuse to start on the 18 image, and the container will crash-loop with a version mismatch error. Migrate before switching to the new compose file. If you are not ready to migrate, pin `image: postgres:15-alpine`; the app works with both versions.
 
-The postgres:18+ Docker images changed the expected volume mount from `/var/lib/postgresql/data` to `/var/lib/postgresql`. Data now lives in a major-version subdirectory so future upgrades can use `pg_upgrade --link`. The 18 image refuses a volume mounted at the old `/data` path. The bundled docker-compose.yml already uses the new mount. If you maintain your own compose file, update the postgres volume line to `- postgres_data:/var/lib/postgresql`.
+The postgres:18+ Docker images changed the expected volume mount from `/var/lib/postgresql/data` to `/var/lib/postgresql`. Data now lives in a major-version subdirectory, so future upgrades can use `pg_upgrade --link`. The 18 image rejects a volume mounted at the old `/data` path. The bundled docker-compose.yml already uses the new mount. If you maintain your own compose file, update the postgres volume line to `- postgres_data:/var/lib/postgresql`.
 
-Downtime for the migration is roughly the dump plus restore time (a few minutes for typical libraries).
+Downtime for the migration is about the dump plus restore time (a few minutes for typical libraries).
 
 ```bash
 # 1. Dump while the OLD stack is still running
@@ -369,4 +369,4 @@ docker compose up -d
 docker exec pixelprobe-postgres psql -U pixelprobe -d pixelprobe -c "SELECT COUNT(*) FROM scan_results;"
 ```
 
-Note: your compose project name may prefix the volume (e.g. `pixelprobe_postgres_data`); check with `docker volume ls`. Once you have verified the app against PostgreSQL 18, the `_pg15_backup` volume and the dump file can be deleted.
+Note: your compose project name may prefix the volume (e.g., `pixelprobe_postgres_data`); check with `docker volume ls`. Once you have verified the app against PostgreSQL 18, the `_pg15_backup` volume and the dump file can be deleted.

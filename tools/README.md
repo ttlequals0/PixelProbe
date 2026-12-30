@@ -56,8 +56,8 @@ python tools/script_name.py --execute
 
 | Script | Purpose | Warning |
 |--------|---------|---------|
-| `delete_files_from_csv.sh` | Python 3 CSV file-deletion utility, despite the historical filename | Dry-run by default. Supply exact allowed roots and use `--apply` for permanent deletion. |
-| `fix_tile_data_sql.py` | Direct SQL tile data fix | Faster than Python version |
+| `delete_files_from_csv.sh` | Python 3 CSV file-deletion utility, despite the historical filename | Dry run by default. Supply exact allowed roots and use `--apply` for permanent deletion. |
+| `fix_tile_data_sql.py` | Direct SQL tile data fix | Faster than the Python version |
 
 ## Usage Examples
 
@@ -121,7 +121,7 @@ python tools/fix_database_schema.py
 
 ## Environment Variables
 
-Configure database connection:
+Configure the database connection:
 
 ```bash
 # PostgreSQL (v2.2.0+)
@@ -137,8 +137,8 @@ python tools/script_name.py
 
 ## Safety Guidelines
 
-1. **Always backup your database** before running modification scripts
-2. **Run dry-run first** - Don't use `--execute` until you've reviewed the changes
+1. **Always back up your database** before running modification scripts
+2. **Run a dry run first** - Do not use `--execute` until you have reviewed the changes
 3. **Stop PixelProbe** before running database modifications
 4. **Check logs** after running scripts: `/app/instance/logs/`
 
@@ -149,22 +149,22 @@ python tools/script_name.py
 **NAL Unit Warnings (Videos)**
 - Pattern: "NAL unit" in error message
 - Usually: Valid videos with minor encoding quirks
-- Fix: Convert to warning state
+- Fix: Convert to a warning state
 
 **GIF Header Issues**
 - Pattern: "Invalid GIF header" 
 - Usually: Valid GIFs with non-standard headers
-- Fix: Mark as healthy if actually playable
+- Fix: Mark as healthy if playable
 
 **ImageMagick UTF-8**
 - Pattern: "utf-8 codec can't decode"
 - Usually: Binary metadata in images
-- Fix: Convert to warning, not corruption
+- Fix: Convert to a warning, not corruption
 
 **WebP EXIF**
 - Pattern: "Invalid WebP EXIF"
 - Usually: Non-standard EXIF data
-- Fix: Mark as warning if image loads
+- Fix: Mark as a warning if the image loads
 
 ## Script Return Codes
 
@@ -198,6 +198,6 @@ python tools/script_name.py --verbose
 ## Support
 
 For issues:
-1. Check script output for specific errors
+1. Check the script output for specific errors
 2. Review `/app/instance/logs/` for details
 3. Report at: https://github.com/ttlequals0/PixelProbe/issues

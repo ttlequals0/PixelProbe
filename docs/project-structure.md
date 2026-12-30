@@ -106,10 +106,10 @@ PixelProbe/
 ## Key architecture notes
 
 - PostgreSQL only since v2.2.0 (no SQLite support)
-- Celery handles all scan tasks via Redis broker
+- Celery handles all scan tasks via the Redis broker
 - APScheduler runs in the celery-worker container for scheduled scans
 - Extension lists are canonical in `pixelprobe/constants.py`
 - DB migrations run automatically at startup via `pixelprobe/migrations/startup.py`
 - Multi-worker startup uses PostgreSQL advisory locks for migration coordination
-- Root contains only entry points (`app.py`, `celery_worker.py`) and build/config files
-- All application code lives inside the `pixelprobe/` package
+- The root contains only entry points (`app.py`, `celery_worker.py`) and build/config files
+- All application code lives within the `pixelprobe/` package

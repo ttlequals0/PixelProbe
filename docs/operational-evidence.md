@@ -6,11 +6,11 @@ This page describes what the application records and what it cannot reconstruct 
 |---|---|---|
 | Scan request | Request, state, and durable task ownership | HTTP acceptance is not scan completion. Poll status or read the final report. |
 | New scan reports | `ScanRunRoot` and `ScanRunFile` capture requested roots and observed file outcomes | A root record proves the new evidence format even when a root is unavailable. Legacy reports without roots or members cannot recover historical membership from current `scan_results`. |
-| Cleanup | `CleanupFileDecision` retains pending, eligible, held, returned, and removed-inventory decisions by immutable cleanup run ID | Cleanup removes inventory records, not media. It keeps records when it cannot distinguish deletion from unavailable storage. |
+| Cleanup | `CleanupFileDecision` retains pending, eligible, held, returned, and removed-inventory decisions by immutable cleanup run ID | Cleanup removes inventory records, not media. It retains records when it cannot distinguish deletion from unavailable storage. |
 | Cleanup report detail | A report stores a 100-path preview, total, and truncation state. Complete JSON export streams the decision ledger. | PDF and visible previews are deliberately bounded. |
 | Scan report exports | Individual immutable report CSV and JSON exports stream complete durable rows. | Generic and combined PDF exports cap synchronous detail. Use an individual CSV or JSON export for complete report membership. |
 | Integrity coverage | `last_integrity_attempt_at`, `last_integrity_success_at`, and latest outcome are stored independently | A successful verification remains historical evidence even when a later attempt errors. It does not prove current content after that error. Do not subtract overlapping counts. |
-| Notification delivery | The scan notification outbox stores selected targets, conditions, attempts, and terminal outcomes | Delivery is at least once. A crash after provider acceptance can duplicate a notification. |
+| Notification delivery | The scan notification outbox stores selected targets, conditions, attempts, and terminal outcomes | Delivery is at least once. A crash after provider acceptance may duplicate a notification. |
 | Audit events | Actor numeric IDs and event data survive account deletion | Audit history does not restore deleted accounts or media. |
 
 ## Integrity meanings
@@ -26,7 +26,7 @@ The dashboard and API report cumulative and latest-outcome values separately.
 | Per-run `integrity_attempted` | Terminal integrity attempts in that file-changes run, including work drained after a time budget. |
 | Per-run `integrity_successful`, `integrity_errors`, `integrity_unavailable` | The mutually exclusive result of each terminal run attempt. |
 
-An attempted count can overlap successful history and a later error. Latest errors and unreadable outcomes can also overlap an earlier successful check. It is not valid to sum these counters or calculate unavailable files as attempted minus successful minus errors. A completed media observation can still be a corruption finding.
+An attempted count may overlap successful history and a later error. Latest errors and unreadable outcomes may also overlap an earlier successful check. It is not valid to sum these counters or calculate unavailable files as attempted minus successful minus errors. A completed media observation may still be a corruption finding.
 
 Baseline acceptance remains an operator and policy decision. PixelProbe preserves observations and does not treat an older successful integrity check as approval of later content.
 

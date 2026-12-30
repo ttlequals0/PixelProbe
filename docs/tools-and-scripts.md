@@ -1,6 +1,6 @@
 # PixelProbe tools and scripts
 
-All tools and scripts available in PixelProbe v2.8.0+.
+All tools and scripts are available in PixelProbe v2.8.0+.
 
 ## Table of contents
 1. [Database tools](#database-tools)
@@ -35,7 +35,7 @@ python3 tools/fix_database_schema.py
 **Usage:** Runs automatically at application startup (invoked by `pixelprobe/migrations/startup.py`). Not intended for manual use.
 
 #### `tools/data_retention.py`
-**Purpose:** Clean up old data to prevent unbounded database growth (reports after 90 days, completed/failed scan states after 7 days)
+**Purpose:** Clean up old data to prevent unbounded database growth (reports after 90 days, completed or failed scan states after 7 days)
 **Usage:**
 ```bash
 python3 tools/data_retention.py --dry-run  # preview
@@ -80,7 +80,7 @@ python3 scripts/create_test_database.py
 **Purpose:** Manually add missing database columns
 
 #### `tools/add_warning_columns.py`
-**Purpose:** Add warning tracking columns to database
+**Purpose:** Add warning tracking columns to the database
 
 #### `tools/add_cancel_requested_columns.py`
 **Purpose:** Add scan cancellation tracking columns
@@ -91,7 +91,7 @@ python3 scripts/create_test_database.py
 
 These tools fix common false positives in media file corruption detection.
 
-> **Convention:** all false-positive fix tools default to a dry run that only reports what would change. Pass `--execute` to actually write changes.
+> **Convention:** all false-positive fix tools default to a dry run that only reports what would change. Pass `--execute` to write changes.
 
 ### Video file fixes
 
@@ -148,11 +148,11 @@ These tools fix common false positives in media file corruption detection.
 **Purpose:** Read-only SQL queries to find files marked completed but missing scan details (shown as "N/A" in the UI)
 
 #### `scripts/find_falsely_healthy_files.sql`
-**Purpose:** Read-only SQL queries to find files marked healthy that were never actually scanned
+**Purpose:** Read-only SQL queries to find files marked healthy that were never scanned
 
 #### `scripts/reset_incomplete_scans.py`
 **Purpose:** Reset files marked completed but missing scan data (shown as "N/A" in the UI); supports `--dry-run`
-**When to use:** Prefer the equivalent API endpoint, which needs no database access from the host:
+**When to use:** Prefer the equivalent API endpoint, which requires no database access from the host:
 ```bash
 curl -X POST http://localhost:5000/api/reset-incomplete-scans \
   -H "Authorization: Bearer $TOKEN"
@@ -302,14 +302,14 @@ Legacy exception: `scripts/check_db_integrity.py`, `scripts/create_indexes.py`, 
 
 **Production use:**
 - Database maintenance tools (`tools/fix_database_schema.py`, `tools/data_retention.py`)
-- False positive fixes (dry-run by default; back up the database before `--execute`)
+- False positive fixes (dry run by default; back up the database before `--execute`)
 
 **Development only:**
 - Test database creators (SQLite legacy)
 - Local setup scripts
 
 **Use with caution:**
-- `delete_files_from_csv.sh` - Python 3 file-deletion utility; dry-run by default and requires `--apply`
+- `delete_files_from_csv.sh` - Python 3 file-deletion utility; dry run by default and requires `--apply`
 - Direct database manipulation scripts
 
 ---
@@ -318,6 +318,6 @@ Legacy exception: `scripts/check_db_integrity.py`, `scripts/create_indexes.py`, 
 
 For issues with any script:
 1. Check the script's docstring for usage
-2. Run with `--help` flag if available
-3. Check application logs in the web UI or through `GET /api/logs`. Logs are stored in the `LogEntry` database table. `GET /api/logs/runs` lists scan runs, and `GET /api/logs/download` exports logs.
+2. Run with the `--help` flag if available
+3. Check application logs in the web UI or via `GET /api/logs`. Logs are stored in the `LogEntry` database table. `GET /api/logs/runs` lists scan runs, and `GET /api/logs/download` exports logs.
 4. Report issues at https://github.com/ttlequals0/PixelProbe/issues

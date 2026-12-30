@@ -40,7 +40,7 @@ Every term PixelProbe uses, defined once and linked to the doc that covers it.
 
 ## Settings
 
-- **Tunable** - A scanner value stored in the database rather than in the environment, editable while a scan runs. Grouped into Detection, Performance and Timeouts. See [Configuration](configuration.md#scanner-settings).
+- **Tunable** - A scanner value stored in the database rather than in the environment, editable while a scan runs. Grouped into Detection, Performance, and Timeouts. See [Configuration](configuration.md#scanner-settings).
 - **Tunables** - The System screen listing every tunable with its current value, what it does, and whether it still matches the default.
 - **Shortest freeze to report** - The minimum length a frozen stretch must reach before it becomes a warning, and the value passed to `freezedetect` as its own minimum. Animation holds a drawing still for several seconds at a time, which is why the default is 7 seconds rather than 5.
 - **Changed** - The marker beside a tunable whose value differs from the shipped default. Resetting it removes the stored value and restores that default.

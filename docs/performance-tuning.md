@@ -6,9 +6,9 @@ Configuration values in this guide are operator starting points, not measured pe
 
 ### Scanning performance
 - `CELERY_CONCURRENCY=4` - Number of Celery worker processes (default: 4). This is the main scan-throughput knob: scans are split into chunks that fan out across these workers.
-- `MAX_WORKERS=10` - Upper bound on thread workers accepted by the selected-file scan API. The API defaults to 4 workers and clamps larger requests to this limit. Distinct from Celery process count.
+- `MAX_WORKERS=10` - Upper bound on thread workers accepted by the selected-file scan API. The API defaults to 4 workers and clamps larger requests to this limit. This is distinct from the Celery process count.
 - `BATCH_SIZE=100` - Legacy media-checker discovery lookup batch. Leave at 100; it does not control parallel discovery inserts or scan chunk commits.
-- Freeze detection, its confirmation limits, and scan timeouts are saved in the database. Edit them under System > Tunables or through `/api/settings`. Workers refresh cached values within 60 seconds. Selected-file scans snapshot settings for each submitted file; other checks use cached values at each setting lookup, so an edit is not guaranteed to change a file already in progress. See [Configuration](configuration.md#scanner-settings).
+- Freeze detection, its confirmation limits, and scan timeouts are saved in the database. Edit them under System > Tunables or via `/api/settings`. Workers refresh cached values within 60 seconds. Selected-file scans snapshot settings for each submitted file. Other checks use cached values at each setting lookup, so an edit is not guaranteed to change a file already in progress. See [Configuration](configuration.md#scanner-settings).
 - The data integrity check is close to free. The allocation gate reuses the block count from the `stat` the scanner already performs, and files that fail it are queried with `SEEK_HOLE`, which reads no file data. A file it marks incomplete skips decoding entirely, which on a large damaged file saves a full-length pass.
 - Freeze corroboration runs only on files that already produced a candidate. Each event costs one packet probe (a fraction of a second, no decode) and, when the packets are present, one decode of just that window. At most 12 events per file are probed; the rest fall through to the uncorroborated path.
 - `time_budget_minutes` - Per-schedule setting on file-changes schedules. Caps how long a rolling integrity check runs; the next run resumes where the last one stopped.
@@ -23,7 +23,7 @@ Configuration values in this guide are operator starting points, not measured pe
   - Pool timeout: 30 seconds
   - Connection timeout: 10 seconds
 
-Keep pool math under PostgreSQL `max_connections` (default 100): 4 gunicorn workers x (5 + 10) = 60 max for the web app, plus `CELERY_CONCURRENCY` worker children and selected-scan connections. `CELERY_CONCURRENCY` sets Celery processes; `MAX_WORKERS` caps selected-file scan threads.
+Keep pool math below PostgreSQL `max_connections` (default 100): 4 gunicorn workers x (5 + 10) = 60 max for the web app, plus `CELERY_CONCURRENCY` worker children and selected-scan connections. `CELERY_CONCURRENCY` sets Celery processes; `MAX_WORKERS` caps selected-file scan threads.
 
 ### Redis
 - `REDIS_MAX_MEMORY=2gb` - Memory limit for the Redis/Valkey task queue (default: 2gb, recommended: 1-4gb).
@@ -73,11 +73,11 @@ Two limits dominate the worker's memory behavior, and both are recycling thresho
 - `--max-memory-per-child` (about 1.9 GiB, set in `celery_worker.py`): a
   child that exceeds this resident size is replaced after its current task.
 
-This is why each `CELERY_CONCURRENCY` slot should be budgeted roughly 2 GB of RAM.
+This is why each `CELERY_CONCURRENCY` slot should be budgeted about 2 GB of RAM.
 
 ## CPU sizing for video scanning
 
-Freeze detection fully decodes every video, and that decode is the dominant cost, often more than 90% of per-file scan time. Aggregate scan throughput is therefore bounded by the host's total decode rate: match `CELERY_CONCURRENCY` to physical cores rather than oversubscribing. On a saturated host, raise the sampled window timeout (default 30s) to 60-90 to avoid Stage 2 sample-window timeouts caused by CPU contention rather than bad files.
+Freeze detection fully decodes every video, and that decode is the dominant cost, often more than 90% of per-file scan time. Aggregate scan throughput is therefore bounded by the host's total decode rate: match `CELERY_CONCURRENCY` to physical cores rather than oversubscribing. On a saturated host, increase the sampled window timeout (default 30s) to 60-90 to avoid Stage 2 sample-window timeouts caused by CPU contention rather than bad files.
 
 ## Recommendations for large datasets
 

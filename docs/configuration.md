@@ -17,21 +17,21 @@ Reference for deployment environment variables, saved scanner settings, and perf
 
 ## Environment variables
 
-Deployment settings come from the process environment. Scanner tunables and scan paths can also be saved in the database through the UI or API. Their source and update behavior differ, as summarized below.
+Deployment settings come from the process environment. Scanner tunables and scan paths can also be saved in the database via the UI or API. Their source and update behavior differ.
 
 ### Configuration sources and when changes take effect
 
 | Setting | Source and precedence | When a change takes effect |
 |---|---|---|
-| Compose substitutions such as `MEDIA_PATH` and `POSTGRES_PASSWORD` | Host shell, then the project `.env` file; `.env` values are used by Compose for interpolation and are not automatically copied into containers. Only variables listed under a service's `environment` or `env_file` reach that container. If both are set, `environment` wins. Removing an environment entry can expose a same-name value in `env_file`, so check for conflicts before dropping defaults. | Recreate the affected container after changing values. `docker compose restart` restarts the existing container with its old configuration. |
-| Scanner tunables such as freeze detection and decode limits | Saved `AppConfig` rows take priority. At startup, legacy environment variables seed any missing rows. A saved row wins while present; if a row is reset while its legacy variable remains set, the next startup can seed it again. | Workers refresh cached values within 60 seconds. Selected-file scans snapshot settings for each submitted file; other checks use cached values as they reach each setting lookup. An edit is not guaranteed to change a file already in progress. |
+| Compose substitutions such as `MEDIA_PATH` and `POSTGRES_PASSWORD` | Host shell, then the project `.env` file; `.env` values are used by Compose for interpolation and are not automatically copied into containers. Only variables listed under a service's `environment` or `env_file` reach that container. If both are set, `environment` takes precedence. Removing an environment entry can expose a same-name value in `env_file`, so verify that nothing conflicts before dropping defaults. | Recreate the affected container after changing values. `docker compose restart` restarts the existing container with its outdated configuration. |
+| Scanner tunables such as freeze detection and decode limits | Saved `AppConfig` rows take priority. At startup, legacy environment variables seed any missing rows. A saved row takes precedence while present; if a row is reset while its legacy variable remains set, the next startup can seed it again. | Workers refresh cached values within 60 seconds. Selected-file scans snapshot settings for each submitted file; other checks use cached values as they reach each setting lookup. An edit is not guaranteed to change a file already in progress. |
 | Scan paths | At startup, `SCAN_PATHS` is inserted into the active database path list if those rows do not already exist. Active database paths drive scan selection; the environment is a fallback when none are active. Environment paths also remain authorization roots in both services. | Database path edits affect new requests. Changing `SCAN_PATHS` requires recreating both services; the web service runs startup sync. |
 | Scan capacity | `CELERY_CONCURRENCY` sets Celery process count at worker start. `MAX_WORKERS` caps selected-file scan threads; that API defaults to 4 threads. | Recreate the worker after changing concurrency. Recreate both app and worker after changing the selected-scan cap. |
-| Exclusions | On first startup, the v2.10.3 migration imports `exclusions.json` and legacy `EXCLUDED_PATHS` / `EXCLUDED_EXTENSIONS` values into PostgreSQL. Existing rows, including inactive rows, take precedence for an exact type/value pair. The migration marker prevents later imports. Active database exclusions are used by scanners and the scheduler. | The next file checker and scheduled scan load current active rules. An in-progress checker, discovery task, or scheduled scan keeps its captured rules; chunk checkers load current rules. |
+| Exclusions | On first startup, the v2.10.3 migration imports `exclusions.json` and legacy `EXCLUDED_PATHS` / `EXCLUDED_EXTENSIONS` values into PostgreSQL. Existing rows, including inactive rows, take precedence for an exact type and value pair. The migration marker prevents later imports. Active database exclusions are used by scanners and the scheduler. | The next file checker and scheduled scan load current active rules. An in-progress checker, discovery task, or scheduled scan retains its captured rules; chunk checkers load current rules. |
 | Stored scan output | `MAX_OUTPUT_SIZE` and `OUTPUT_ROTATION_ENABLED` are read when the model module imports. | Recreate app and worker processes after changing either value. |
 | Library and framework settings | `PILLOW_BLOCKS_MAX` is read by Pillow; the bundled Compose value is `256`. `FLASK_ENV` defaults to `production` in Compose and remains configurable. | Recreate affected containers after changing either value. |
 | Legacy discovery batch | `BATCH_SIZE` controls lookup batch size in the legacy media-checker discovery path. It does not set parallel discovery inserts or scan chunk commits. | Recreate the affected process after changing its environment. |
-| Schedules | Saved UI/API schedules are loaded from PostgreSQL and reloaded when their definitions change. `PERIODIC_SCAN_SCHEDULE` and `CLEANUP_SCHEDULE` add process-level default jobs. | Database schedule edits are synchronized by the scheduler. Environment schedule changes require recreating the worker. |
+| Schedules | Saved UI or API schedules are loaded from PostgreSQL and reloaded when their definitions change. `PERIODIC_SCAN_SCHEDULE` and `CLEANUP_SCHEDULE` add process-level default jobs. | Database schedule edits are synchronized by the scheduler. Environment schedule changes require recreating the worker. |
 | Startup settings such as database credentials, broker URLs, `SECRET_KEY`, and `TRUSTED_INTERNAL_HOSTS` | Process environment. Trusted hosts are cached after they are first read. | Recreate the affected container. |
 
 ## Effective Compose deployment
@@ -75,10 +75,10 @@ The web service publishes `${PORT:-5000}:5000`. PostgreSQL and Valkey are intern
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `FLASK_ENV` | `production` in the bundled Compose file | Flask environment (`production`, `development`, `testing`). The code default is `development`; the image and Compose deployment default to `production`. |
-| `SCAN_PATHS` | (empty) | Comma-separated paths to scan inside container. The code default is empty; the bundled compose file sets `/media` |
+| `SCAN_PATHS` | (empty) | Comma-separated paths to scan inside the container. The code default is empty; the bundled Compose file sets `/media` |
 | `TZ` | `UTC` | Timezone for timestamps (e.g., `America/New_York`) |
-| `PORT` | `5000` | Host port published by the compose file; gunicorn always binds 5000 inside the container |
-| `GUNICORN_BIND` | `0.0.0.0:5000` | Gunicorn listen address; accepts a comma-separated list for multiple sockets. For dual-stack IPv4+IPv6 (e.g. rootless podman) set `[::]:5000`; one IPv6 wildcard also accepts IPv4 when the kernel keeps `net.ipv6.bindv6only=0` (the Linux default). Do not list both `0.0.0.0:5000` and `[::]:5000` on such kernels; the second bind fails with `EADDRINUSE`. |
+| `PORT` | `5000` | Host port published by the Compose file; gunicorn always binds 5000 inside the container |
+| `GUNICORN_BIND` | `0.0.0.0:5000` | Gunicorn listen address; accepts a comma-separated list for multiple sockets. For dual-stack IPv4+IPv6 (e.g., rootless Podman) set `[::]:5000`; one IPv6 wildcard also accepts IPv4 when the kernel keeps `net.ipv6.bindv6only=0` (the Linux default). Do not list both `0.0.0.0:5000` and `[::]:5000` on such kernels; the second bind fails with `EADDRINUSE`. |
 | `GUNICORN_WORKERS` | `4` | Gunicorn worker process count |
 | `GUNICORN_TIMEOUT` | `300` | Gunicorn per-request timeout in seconds |
 | `GUNICORN_LOG_LEVEL` | `info` | Gunicorn log level |
@@ -88,24 +88,24 @@ The web service publishes `${PORT:-5000}:5000`. PostgreSQL and Valkey are intern
 
 | Variable | Default | Description | Recommendations |
 |----------|---------|-------------|-----------------|
-| `MAX_WORKERS` | `10` | Upper bound on thread workers accepted by the selected-file scan API. The API request defaults to 4 workers and clamps larger values to this limit. | Raise only for selected rescans and with PostgreSQL connection headroom. |
+| `MAX_WORKERS` | `10` | Upper bound on thread workers accepted by the selected-file scan API. The API request defaults to 4 workers and clamps larger values to this limit. | Increase only for selected rescans and with PostgreSQL connection headroom. |
 | `BATCH_SIZE` | `100` | Legacy media-checker discovery lookup batch. It does not set parallel discovery inserts or scan chunk commits. | Leave at `100` unless diagnosing that legacy path. |
 | `MAX_OUTPUT_SIZE` | `10000` | Maximum stored scan-output characters before model-level rotation truncates the stored text. | Keep the default unless operators accept less retained diagnostic output. |
 | `OUTPUT_ROTATION_ENABLED` | `true` | Enable model-level stored-output rotation. | Keep `true` for bounded stored output. |
-| `CHUNK_HEARTBEAT_INTERVAL_SECS` | `120` | How often a running chunk task bumps the scan's liveness timestamp. Keeps a scan busy on one long movie from being falsely marked crashed by the 30-minute stuck-scan rule | Leave at default unless debugging |
+| `CHUNK_HEARTBEAT_INTERVAL_SECS` | `120` | How often a running chunk task bumps the scan's liveness timestamp. Prevents a scan that is busy on a single long movie from being falsely marked crashed by the 30-minute stuck-scan rule | Leave at default unless debugging |
 | `CHUNK_REVIVE_STALENESS_SECS` | `600` | How stale the scan liveness timestamp must be before the stuck-scan sweeper treats the chunk workers as gone and re-queues their chunks (recovers scans interrupted by container restarts) | Must exceed several heartbeat intervals |
 
 **Performance notes:**
 - `MAX_WORKERS` caps selected-file scan threads; it does not set Celery process count.
 - `CELERY_CONCURRENCY` sets the number of Celery worker processes.
 - Worst-case connections = web app 4 gunicorn workers x (5 base + 10 overflow) = 60, plus CELERY_CONCURRENCY x (5 + 10) from worker children, plus selected-scan connections.
-- Keep the total under PostgreSQL max_connections (default: 100). The extra large profile below exceeds 100 and needs `max_connections` raised to 150+
+- Keep the total below PostgreSQL max_connections (default: 100). The extra large profile below exceeds 100 and needs `max_connections` raised to 150+
 
 ### Celery variables
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CELERY_BROKER_URL` | `redis://localhost:6379/0` | Redis URL for task queue |
+| `CELERY_BROKER_URL` | `redis://localhost:6379/0` | Redis URL for the task queue |
 | `CELERY_RESULT_BACKEND` | `redis://localhost:6379/0` | Redis URL for results |
 | `CELERY_CONCURRENCY` | `4` | Number of concurrent Celery tasks |
 | `CELERY_LOG_LEVEL` | `INFO` | Celery log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`) |
@@ -119,12 +119,12 @@ The web service publishes `${PORT:-5000}:5000`. PostgreSQL and Valkey are intern
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `REDIS_MAX_MEMORY` | `2gb` | Maximum Redis memory for task queue |
+| `REDIS_MAX_MEMORY` | `2gb` | Maximum Redis memory for the task queue |
 
 **Redis notes:**
 - For large libraries (1M+ files), increase to 4gb
 - Redis stores task queue and results temporarily
-- Uses `noeviction` policy to prevent task loss
+- Uses the `noeviction` policy to prevent task loss
 
 ### Scanning variables
 
@@ -154,12 +154,12 @@ CLEANUP_SCHEDULE=interval:days:7             # Every 7 days
 
 **Data retention notes:**
 - Automated cleanup runs daily via the built-in MediaScheduler (APScheduler): data retention at 04:00, log retention at 03:00
-- `SCAN_OUTPUT_RETENTION_DAYS` is currently not used (scan results kept forever)
-- Log retention days are stored in the `app_configs` database table, not an environment variable. The default is 30 days. Change it through System > View Logs or `PUT /api/logs/retention`.
+- `SCAN_OUTPUT_RETENTION_DAYS` is currently not used (scan results retained forever)
+- Log retention days are stored in the `app_configs` database table, not an environment variable. The default is 30 days. Change it via System > View Logs or `PUT /api/logs/retention`.
 
 ### Advanced variables
 
-Rarely-changed knobs with sensible defaults.
+Rarely changed knobs with sensible defaults.
 
 **Scan and task lifecycle:**
 
@@ -180,11 +180,11 @@ Rarely-changed knobs with sensible defaults.
 | `ORPHAN_CLEANUP_ABORT_FLOOR` | `100` | Minimum count of kept records before the run's message calls out a possible storage outage |
 | `ORPHAN_CLEANUP_MAX_DELETE_FRACTION` | `0.5` | Call out a possible outage when this fraction of the files checked could not be confirmed as deleted |
 
-Orphan cleanup confirms each missing file before deleting its record, by reading the file's own directory and finding other files in it. A nonempty listing is evidence that the directory is available and supports treating the file as absent.
+Orphan cleanup confirms each missing file before deleting its record, by reading the file's directory and finding other files in it. A nonempty listing is evidence that the directory is available and supports treating the file as absent.
 
 A folder holding one film has nothing left to say once you delete it. The question moves up a level: the parent lists folders, and one must hold a file PixelProbe recorded. That is evidence that the library is available, not proof of mount identity. Enable `require_mount=true` to compare the filesystem type, source, and mount root with the administrator-approved baseline.
 
-Nothing above answers for a tree that has gone entirely, and those records are kept and counted. Files that have become readable again since the sweep are left alone.
+Nothing above answers for a tree that has gone entirely, and those records are kept and counted. Files that have become readable again since the sweep remain unchanged.
 
 Confirming that kept records were deleted is your decision. The UI offers it after a run that kept records, and the API takes `trust_unreadable_dirs: true` on `POST /api/cleanup-orphaned`; it is never set for a scheduled cleanup. A confirmed run that finds more unreadable records than the previous run kept stops without deleting, since your answer cannot cover storage that went offline in between. The two variables above only decide when a run's message calls the kept records a likely outage.
 
@@ -199,7 +199,7 @@ Confirming that kept records were deleted is your decision. The UI offers it aft
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `SESSION_COOKIE_SECURE` | `true` | Send the session cookie over HTTPS only. Set `false` for plain-HTTP LAN deployments or login will not stick |
+| `SESSION_COOKIE_SECURE` | `true` | Send the session cookie over HTTPS only. Set `false` for plain-HTTP LAN deployments, or login will not persist |
 | `CORS_ORIGINS` | (empty) | Comma-separated origins allowed for cross-origin API requests |
 | `RATELIMIT_STORAGE_URI` | (derived) | Storage for rate-limit counters. Defaults to the Celery broker's Redis on database 1; falls back to per-process memory if Redis is unavailable |
 
@@ -307,7 +307,7 @@ ALTER SYSTEM SET max_parallel_workers_per_gather = 4;
 
 ## Performance tuning
 
-The values in this section are operator starting points, not benchmark results. `CELERY_CONCURRENCY` controls directory-scan throughput. `MAX_WORKERS` only caps thread count for selected-file scans. Measure CPU, memory, database connections, and media storage before increasing concurrency.
+The values in this section are operator starting points, not benchmark results. `CELERY_CONCURRENCY` controls directory-scan throughput. `MAX_WORKERS` caps only thread count for selected-file scans. Measure CPU, memory, database connections, and media storage before increasing concurrency.
 
 ### Recommended settings by system size
 
@@ -379,15 +379,15 @@ pixelprobe:
 
 The Tools > Exclusions UI stores paths and extensions in PostgreSQL. Paths can be literal container paths or use `*` and `?` globs; a match excludes that directory and everything below it (for example, `*/@eaDir`). `*` also matches across `/`. A glob must contain at least one literal path segment, so `*`, `/*`, `*/*`, and `?` are rejected with HTTP 400, while `*/@eaDir` and `/media/*` are accepted. The API also supports filename patterns. Scanners and the scheduler use active database rules. This makes imported `EXCLUDED_EXTENSIONS` apply to all scanner paths, including selected-file corruption rescans. Adding an exclusion does not remove matching rows already in the inventory or change inventory statistics. Removing configured rules does not remove built-in filename patterns: `._*`, `.DS_Store`, `Thumbs.db`, `.gitkeep`, and `.placeholder` always remain excluded.
 
-At startup, the v2.10.3 migration imports legacy settings once. It reads `paths`, `extensions`, and `filename_patterns` from a root-level `exclusions.json`, plus `EXCLUDED_PATHS` and `EXCLUDED_EXTENSIONS` from the process environment. JSON and environment values are combined; environment extensions are lowercased, while JSON values keep their spelling. Existing database rows for an exact type and value win, including inactive rows. The `legacy_exclusions_imported_v1` marker prevents a later startup from importing those sources again, even after configured rules are removed. JSON may be absent; malformed JSON, non-list fields, empty/non-string entries, or entries longer than 500 characters stop startup without importing rows or setting the marker.
+At startup, the v2.10.3 migration imports legacy settings once. It reads `paths`, `extensions`, and `filename_patterns` from a root-level `exclusions.json`, plus `EXCLUDED_PATHS` and `EXCLUDED_EXTENSIONS` from the process environment. JSON and environment values are combined; environment extensions are lowercased, while JSON values retain their spelling. Existing database rows for an exact type and value take precedence, including inactive rows. The `legacy_exclusions_imported_v1` marker prevents a later startup from importing those sources again, even after configured rules are removed. JSON may be absent; malformed JSON, non-list fields, empty or non-string entries, or entries longer than 500 characters stop startup without importing rows or setting the marker.
 
 Extension matching uses lowercase file suffixes. Use lowercase `exclusions.json` extensions; environment imports and API writes normalize extensions to lowercase.
 
 Filename patterns use Python `fnmatch` matching; matching is case-sensitive in the Linux containers.
 
-After import, environment variables do not override database rules at runtime. Edit paths and extensions in Tools > Exclusions or manage all three types through the API. A `PUT /api/exclusions` request replaces the `paths` and `extensions` lists; an omitted key or an empty list clears that configured type. It changes `filename_patterns` only when that key is supplied; an empty list clears configured patterns. The single-rule API supports `filename_pattern`. The GET endpoint lists configured active rules; built-in filename patterns remain active regardless.
+After import, environment variables do not override database rules at runtime. Edit paths and extensions in Tools > Exclusions or manage all three types via the API. A `PUT /api/exclusions` request replaces the `paths` and `extensions` lists; an omitted key or an empty list clears that configured type. It changes `filename_patterns` only when that key is supplied; an empty list clears configured patterns. The single-rule API supports `filename_pattern`. The GET endpoint lists configured active rules; built-in filename patterns remain active regardless.
 
-Each file checker uses the active rules it loaded when it was created. An in-progress checker keeps that snapshot. Parallel discovery carries its captured policy into its discovery task, while chunk checkers load current rules. The scheduler reloads exclusion paths before each scheduled scan; a scan already in progress keeps the root list it started with. Excluded files are skipped before file reads, hashing, decoding, or cache writes. Directory-scoped cleanup and integrity checks apply paths, extensions, and filename patterns they can translate to SQL. Full-library integrity checks also honor active exclusions; exact-file maintenance requests remain exact and do not filter candidates by those rules.
+Each file checker uses the active rules it loaded when it was created. An in-progress checker retains that snapshot. Parallel discovery passes its captured policy to its discovery task, while chunk checkers load current rules. The scheduler reloads exclusion paths before each scheduled scan; a scan already in progress retains the root list it started with. Excluded files are skipped before file reads, hashing, decoding, or cache writes. Directory-scoped cleanup and integrity checks apply paths, extensions, and filename patterns they can translate to SQL. Full-library integrity checks also honor active exclusions; exact-file maintenance requests remain exact and do not filter candidates by those rules.
 
 ### Schedule configuration
 
@@ -461,6 +461,9 @@ SCAN_STATE_RETENTION_DAYS=7
 
 ### Manual cleanup
 
+**Warning:** The script has no dry-run mode; running it deletes expired
+reports and scan states immediately.
+
 Run data retention manually:
 
 ```bash
@@ -471,12 +474,9 @@ docker exec pixelprobe-app python tools/data_retention.py
 python tools/data_retention.py
 ```
 
-**Warning:** the script has no dry-run mode - running it deletes expired
-reports and scan states immediately.
-
 ## Notification providers
 
-Notifications are configured through the API, not environment variables. A *provider* is where messages go; a *rule* maps an event to a provider. Provider types are `pushover`, `ntfy`, `webhook`, and `email`.
+Notifications are configured via the API, not environment variables. A *provider* is where messages go; a *rule* maps an event to a provider. Provider types are `pushover`, `ntfy`, `webhook`, and `email`.
 
 Event types available to rules are `scan_completed` and `bitrot_suspected`.
 
@@ -527,26 +527,26 @@ curl -X POST http://localhost:5000/api/notifications/rules \
 
 **Notes:**
 - STARTTLS and implicit SSL both verify certificates against the system trust
-  store. `none` sends unencrypted and should only be used for a relay on
+  store. `none` sends unencrypted and should be used only for a relay on
   localhost.
-- Private, LAN and loopback SMTP hosts are allowed without a
+- Private, LAN, and loopback SMTP hosts are allowed without a
   `TRUSTED_INTERNAL_HOSTS` entry; see [SSRF trusted hosts](#ssrf-trusted-hosts).
 - A send failure is logged and recorded on the provider, never raised, so a
   broken mail server cannot fail a scan.
-- Because secrets come back masked, submitting `***` for a field keeps the
+- Because secrets come back masked, submitting `***` for a field retains the
   stored value rather than overwriting it.
 
 ## Security configuration
 
 ### SSRF trusted hosts
 
-PixelProbe includes SSRF protection that blocks outbound requests to private/reserved IP ranges. If you use internal services for healthchecks, notifications (ntfy, webhooks), or similar integrations that resolve to private IPs, you can allowlist them:
+PixelProbe includes SSRF protection that blocks outbound requests to private or reserved IP ranges. If you use internal services for healthchecks, notifications (ntfy, webhooks), or similar integrations that resolve to private IPs, you can allowlist them.
 
 Email (SMTP) notification providers are the one exception and need no allowlist entry. A self-hosted relay is normally on localhost, a Docker network, or the LAN. Private, LAN, and loopback SMTP hosts are permitted by default. Cloud-metadata and link-local addresses are still refused for SMTP.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TRUSTED_INTERNAL_HOSTS` | (empty) | Comma-separated hostnames and/or CIDR ranges that bypass SSRF private-IP blocking |
+| `TRUSTED_INTERNAL_HOSTS` | (empty) | Comma-separated hostnames or CIDR ranges that bypass SSRF private-IP blocking |
 
 **Examples:**
 ```bash
@@ -565,7 +565,7 @@ TRUSTED_INTERNAL_HOSTS=healthcheck.internal.local,ntfy.internal.local,10.0.0.0/8
 - CIDR ranges apply to resolved IPs regardless of hostname
 - A bare IP (e.g., `10.0.0.5`) is treated as a `/32` single-host range
 - Must be set in both `pixelprobe` and `celery-worker` containers (or via shared `.env`)
-- Public IPs are always allowed; this setting only affects private/reserved ranges
+- Public IPs are always allowed; this setting affects only private or reserved ranges
 
 ### Secret key generation
 
@@ -604,7 +604,7 @@ Tokens support optional expiration dates.
 
 ### CPU requirements
 
-| Library Size | Minimum CPUs | Recommended CPUs |
+| Library size | Minimum CPUs | Recommended CPUs |
 |--------------|-------------|------------------|
 | < 10K files | 2 cores | 4 cores |
 | 10K-100K files | 4 cores | 8 cores |
@@ -613,7 +613,7 @@ Tokens support optional expiration dates.
 
 ### Memory requirements
 
-| Library Size | Minimum RAM | Recommended RAM |
+| Library size | Minimum RAM | Recommended RAM |
 |--------------|------------|-----------------|
 | < 10K files | 2 GB | 4 GB |
 | 10K-100K files | 4 GB | 8 GB |
@@ -635,7 +635,7 @@ Tokens support optional expiration dates.
 
 ## Configuration best practices
 
-Start with the defaults and raise `CELERY_CONCURRENCY` gradually, watching `docker stats` for CPU and memory pressure. Raise `MAX_WORKERS` only when selected-file scans need more threads. Back up the database and `.env` before upgrades; keep database passwords and `SECRET_KEY` secret.
+Start with the defaults and increase `CELERY_CONCURRENCY` gradually, watching `docker stats` for CPU and memory pressure. Increase `MAX_WORKERS` only when selected-file scans need more threads. Back up the database and `.env` before upgrades; keep database passwords and `SECRET_KEY` secret.
 
 ## Examples
 
@@ -666,30 +666,30 @@ See [troubleshooting.md](troubleshooting.md) for solutions to common configurati
 
 ## Scanner settings
 
-These are edited under **System > Tunables** in the web interface, or through `GET`, `PUT` and `DELETE` on `/api/settings`. They are stored in the database and survive a container rebuild. Workers refresh cached values within 60 seconds. Selected-file scans snapshot settings for each submitted file; other checks use cached values at each setting lookup, so a change is not guaranteed to affect work already in progress.
+These are edited under **System > Tunables** in the web interface, or via `GET`, `PUT`, and `DELETE` on `/api/settings`. They are stored in the database and survive a container rebuild. Workers refresh cached values within 60 seconds. Selected-file scans snapshot settings for each submitted file; other checks use cached values at each setting lookup, so a change is not guaranteed to affect work already in progress.
 
-These settings used to be environment variables. At startup, any legacy variable still set seeds its database row only if that row is missing. A saved row wins while it exists. Resetting a setting through the API deletes its row and restores the default until the next startup; if its legacy variable is still set, that value can be seeded again. Remove the legacy variable before resetting a setting if you want the default to persist across restarts.
+These settings used to be environment variables. At startup, any legacy variable still set seeds its database row only if that row is missing. A saved row takes precedence while it exists. Resetting a setting via the API deletes its row and restores the default until the next startup; if its legacy variable is still set, that value can be seeded again. Remove the legacy variable before resetting a setting if you want the default to persist across restarts.
 
 ### Detection
 
-What counts as a finding. These decide which files get flagged.
+What counts as a finding. These determine which files are flagged.
 
 | Setting | Name in the UI | Default | What it does |
 |---------|----------------|---------|--------------|
-| `detection.freeze_detection_enabled` | Detect frozen video | `on` | Look for stretches where the picture stops changing. This is a full decode of every video and is the slowest part of a scan. |
-| `detection.freeze_min_duration_secs` | Shortest freeze to report | `7.0` seconds | Seconds. Animation holds a drawing still for several seconds at a time, so a low value reports ordinary cartoons. Raise it to report only longer freezes. Range 1.0 to 600.0. |
+| `detection.freeze_detection_enabled` | Detect frozen video | `on` | Looks for stretches where the picture stops changing. This is a full decode of every video and is the slowest part of a scan. |
+| `detection.freeze_min_duration_secs` | Shortest freeze to report | `7.0` seconds | Seconds. Animation holds a drawing still for several seconds at a time, so a low value reports ordinary cartoons. Increase it to report only longer freezes. Range 1.0 to 600.0. |
 | `detection.freeze_uncorroborated_min_secs` | Longest freeze to excuse | `60.0` seconds | Seconds. A frozen stretch with its packets present and its frames decodable stopped on purpose, so it is not reported. Past this length it is reported anyway, in case a source recorded a genuinely stuck picture. Range 10.0 to 3600.0. |
-| `detection.data_hole_alloc_ratio` | Incomplete file check threshold | `0.9` | A file storing less data than its length claims is opened and checked for unwritten regions. Compressing filesystems store healthy files in less space, so this only decides which files are worth checking. Range 0.0 to 1.0. |
+| `detection.data_hole_alloc_ratio` | Incomplete file check threshold | `0.9` | A file storing less data than its length claims is opened and checked for unwritten regions. Compressing filesystems store healthy files in less space, so this determines only which files are worth checking. Range 0.0 to 1.0. |
 | `detection.data_hole_min_pct` | Unwritten share that means damage | `1.0` percent | Percent of a file that must be unwritten before it is called incomplete. Range 0.0 to 100.0. |
 
 ### Performance
 
-Limits on how much work one file may cost. These bound scan time, not accuracy.
+Limits on how much work a single file may cost. These bound scan time, not accuracy.
 
 | Setting | Name in the UI | Default | What it does |
 |---------|----------------|---------|--------------|
 | `performance.temporal_sample_secs` | Length of each sampled window | `10` seconds | Seconds decoded at each of three points in a large file when looking for timing anomalies. Range 5 to 120. |
-| `performance.temporal_min_frames` | Frames needed to judge a window | `100` | Below this many decoded frames the measurements are noise and no verdict is recorded. Range 1 to 10000. |
+| `performance.temporal_min_frames` | Frames needed to judge a window | `100` | Below this many decoded frames, the measurements are noise and no verdict is recorded. Range 1 to 10000. |
 
 ### Timeouts
 
@@ -697,7 +697,7 @@ How long to wait on storage and tools before giving up on a file.
 
 | Setting | Name in the UI | Default | What it does |
 |---------|----------------|---------|--------------|
-| `timeouts.temporal_sample_timeout_secs` | Sampled window timeout | `30` seconds | Seconds to wait on one sampled window. Raise this on a busy host, where a timeout means contention rather than a bad file. Range 10 to 3600. |
-| `timeouts.ffprobe_timeout_secs` | Metadata read timeout | `120` seconds | Seconds to wait when reading a file's metadata. Raise it on slow storage. Range 10 to 3600. |
-| `timeouts.audio_decode_base_secs` | Audio decode base timeout | `120` seconds | Starting budget for checking one audio file, shared by its decode, container and lossless passes. The real budget scales up with the file's size and playing time, so a long episode is not cut short. Range 30 to 3600. |
+| `timeouts.temporal_sample_timeout_secs` | Sampled window timeout | `30` seconds | Seconds to wait on a single sampled window. Increase this on a busy host, where a timeout means contention rather than a bad file. Range 10 to 3600. |
+| `timeouts.ffprobe_timeout_secs` | Metadata read timeout | `120` seconds | Seconds to wait when reading a file's metadata. Increase it on slow storage. Range 10 to 3600. |
+| `timeouts.audio_decode_base_secs` | Audio decode base timeout | `120` seconds | Starting budget for checking a single audio file, shared by its decode, container, and lossless passes. The real budget scales up with the file's size and playing time, so a long episode is not cut short. Range 30 to 3600. |
 | `timeouts.file_read_timeout_secs` | File read timeout | `60` seconds | Seconds to wait on a raw read before treating the file as unreadable and moving on. The hashing deadline scales up with file size on top of this. Range 10 to 3600. |

@@ -59,11 +59,11 @@ tests/
 
 Two files deserve a call-out:
 
-- `test_real_media_samples.py` and `test_synthetic_corruption.py` are gated behind the `real_media` marker. They exercise the FFmpeg/ImageMagick validation paths against the sample corpus (plus fixtures synthesized at test time) and are sensitive to tool versions. The full test suite includes them, and CI runs them in the Python 3.12 job.
+- `test_real_media_samples.py` and `test_synthetic_corruption.py` are gated behind the `real_media` marker. They exercise the FFmpeg and ImageMagick validation paths against the sample corpus (plus fixtures synthesized at test time) and are sensitive to tool versions. The full test suite includes them, and CI runs them in the Python 3.12 job.
   Committed synthesized fixtures are regenerated with
   `tests/fixtures/media_samples/generate_corrupted_fixtures.py`.
-- `test_frontend_build.py` actually runs `npm ci` and `npm run build`,
-  so it needs Node.js 22.22.2 and npm available.
+- `test_frontend_build.py` runs `npm ci` and `npm run build`,
+  so it requires Node.js 22.22.2 and npm to be available.
 
 ## Running tests
 
@@ -129,7 +129,7 @@ pytest -m "not real_media" --cov=pixelprobe --cov-report=html
 # Open htmlcov/index.html in browser
 ```
 
-Coverage targets (aspirational - nothing enforces them; there is no `--cov-fail-under` and Codecov runs with `fail_ci_if_error: false`):
+Coverage targets are aspirational, and nothing enforces them (there is no `--cov-fail-under`, and Codecov runs with `fail_ci_if_error: false`):
 
 - Overall: 80%
 - Core modules (scan_service, media_checker): 90%
@@ -172,7 +172,7 @@ def test_scan_endpoint(client, db):
 
 ## Test fixtures
 
-All shared fixtures live in `tests/conftest.py`. There is no `create_app` factory in the codebase. The conftest builds its own test application with `create_test_app()`. It registers the real blueprints against an in-memory SQLite database, disables CSRF, and replicates the `/healthz`, `/health`, and `/api/version` routes from `app.py`. This avoids importing `app.py` and its PostgreSQL startup during tests.
+All shared fixtures live in `tests/conftest.py`. There is no `create_app` factory in the codebase. The conftest builds a test application with `create_test_app()`. It registers the real blueprints against an in-memory SQLite database, disables CSRF, and replicates the `/healthz`, `/health`, and `/api/version` routes from `app.py`. This avoids importing `app.py` and its PostgreSQL startup during tests.
 
 Key fixtures:
 
@@ -182,18 +182,18 @@ Key fixtures:
 | `client` | session | Unauthenticated test client for `app` |
 | `authenticated_client` | function | Client logged in as a test admin user |
 | `db` | function | Creates all tables, yields the SQLAlchemy handle, cleans up after the test |
-| `test_data_dir` | session | Temp directory populated from `tests/fixtures/media_samples/`; exposes paths keyed by filename with dots replaced by underscores (e.g. `valid_mp4`, `corrupted_jpg`) |
+| `test_data_dir` | session | Temp directory populated from `tests/fixtures/media_samples/`; exposes paths keyed by filename with dots replaced by underscores (e.g., `valid_mp4`, `corrupted_jpg`) |
 | `real_scan_results` | function | ScanResult rows backed by the real sample files |
 | `mock_scan_result` | function | Single ScanResult row with canned values |
-| `tasks_parallel_mod` | function | Imports `pixelprobe.tasks_parallel` with the app/celery circular import stubbed out |
+| `tasks_parallel_mod` | function | Imports `pixelprobe.tasks_parallel` with the circular import between app and celery stubbed out |
 
-The in-memory SQLite database is shared across the whole session because the `app` fixture is session-scoped. The function-scoped `db` fixture creates and drops tables around each test. Production runs PostgreSQL only, so the local suite does not cover advisory locks or dialect differences. The CI image job runs tests inside the production Docker image to catch environment-specific regressions such as tool-version changes.
+The in-memory SQLite database is shared across the whole session because the `app` fixture is session-scoped. The function-scoped `db` fixture creates and drops tables around each test. Production runs PostgreSQL only, so the local suite does not cover advisory locks or dialect differences. The CI image job runs tests within the production Docker image to catch environment-specific regressions such as tool-version changes.
 
 ## Testing best practices
 
 ### 1. Test isolation
 - Each test should be independent
-- Use fixtures for setup/teardown
+- Use fixtures for setup and teardown
 - Mock external dependencies
 
 ### 2. Clear test names
@@ -263,11 +263,11 @@ Tests use an in-memory SQLite database (`sqlite:///:memory:`) created by the ses
 
 CI is defined in [.github/workflows/test.yml](../.github/workflows/test.yml) with two jobs:
 
-- `test`: runs on every push and pull request with Python 3.12 (`actions/checkout@v4`, `actions/setup-python@v5`). It sets up Node.js 22.22.2, installs `ffmpeg imagemagick libmagic1` via apt, installs `requirements-test.txt`, runs `npm ci && npm run build`, then executes `pytest -m "not real_media" --cov=pixelprobe` and the `real_media` tests. Codecov uploads coverage with `fail_ci_if_error: false`, so an outage cannot fail the build.
+- `test`: runs on every push and pull request with Python 3.12 (`actions/checkout@v4`, `actions/setup-python@v5`). It sets up Node.js 22.22.2, installs `ffmpeg imagemagick libmagic1` via apt, and installs `requirements-test.txt`. It then runs `npm ci && npm run build`, executes `pytest -m "not real_media" --cov=pixelprobe`, and runs the `real_media` tests. Codecov uploads coverage with `fail_ci_if_error: false`, so an outage cannot fail the build.
 - `image-integration`: builds the production Docker image, runs the
-  `real_media` tests (`tests/test_real_media_samples.py`) inside that image
-  so the stderr parsers are exercised against the exact FFmpeg/ImageMagick
-  versions the image ships, and verifies the tool versions. The parsers
+  `real_media` tests (`tests/test_real_media_samples.py`) within that image,
+  and verifies the tool versions. This exercises the stderr parsers against
+  the exact FFmpeg and ImageMagick versions that the image includes. The parsers
   fail soft (zero events rather than exceptions), so this is the job that
   catches regressions from a base-image bump.
 
@@ -289,8 +289,8 @@ pytest -l
 
 ### Common issues
 
-- Import errors: ensure PYTHONPATH includes project root
-- Database errors: check fixtures are properly scoped
+- Import errors: ensure PYTHONPATH includes the project root
+- Database errors: check that fixtures are properly scoped
 - Frontend errors: run `npm ci && npm run build` first
 - File not found: use absolute paths in fixtures
 
@@ -299,10 +299,10 @@ pytest -l
 When adding new features:
 
 1. Write tests first (TDD approach)
-2. Cover happy path and error cases
-3. Add integration test for new endpoints
+2. Cover the happy path and error cases
+3. Add an integration test for new endpoints
 4. Update fixtures if needed
-5. Run full suite before committing
+5. Run the full suite before committing
 
 Example for new feature:
 ```python
